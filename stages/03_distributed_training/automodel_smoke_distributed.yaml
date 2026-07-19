@@ -1,0 +1,20 @@
+# =============================================================================
+# Distributed-section override for the NeMo AutoModel smoke test (stage 03 /
+# test 4). Per the nemo-automodel-distributed-training skill: FSDP2 is the
+# recommended default strategy; multi-node with no TP/PP (pure data
+# parallelism, dp_size auto-inferred as world_size) is the fastest path to
+# proving the launch mechanics work before tuning parallelism.
+#
+# This file overrides ONLY the `distributed:` section. Merge it with (or pass
+# alongside) your actual NeMo AutoModel recipe YAML — this suite does not
+# invent the rest of that recipe's schema (model/dataset/checkpoint/
+# step_scheduler fields are specific to your installed NeMo AutoModel
+# version and the recipe you choose as AUTOMODEL_BASE_RECIPE).
+# =============================================================================
+distributed:
+  strategy: fsdp2
+  tp_size: 1
+  pp_size: 1
+  cp_size: 1
+  ep_size: 1
+  activation_checkpointing: false
