@@ -1,4 +1,4 @@
-# NVIDIA-Validation-Suit
+# GPU-Cluster-Validation-Suit
 
 [![Shell Check](https://img.shields.io/badge/scripts-bash%20%2B%20slurm-4EAA25?logo=gnubash&logoColor=white)](#)
 [![Issues](https://img.shields.io/github/issues/brarj413/NVIDIA-Validation-Suit)](https://github.com/brarj413/NVIDIA-Validation-Suit/issues)
