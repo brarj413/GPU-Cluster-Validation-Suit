@@ -1,4 +1,4 @@
-# Contributing to NVIDIA-Validation-Suit
+# Contributing to GPU-Cluster-Validation-Suit
 
 Thanks for considering a contribution. This suite is a set of Slurm scripts
 that validate a multi-node NVIDIA GPU cluster before it's trusted for real
