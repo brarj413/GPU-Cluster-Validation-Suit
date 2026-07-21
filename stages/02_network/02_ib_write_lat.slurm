@@ -3,6 +3,7 @@
 #SBATCH --partition=slinky
 #SBATCH --nodes=2
 #SBATCH --ntasks-per-node=1
+#SBATCH --gpus-per-node=8
 #SBATCH --exclusive
 #SBATCH --time=01:00:00
 #SBATCH --output=results/logs/%x-%j.out
