@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=val-00-node-inventory
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=4
 #SBATCH --time=00:10:00

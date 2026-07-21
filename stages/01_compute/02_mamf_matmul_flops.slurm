@@ -7,7 +7,7 @@
 #SBATCH --cpus-per-task=32
 #SBATCH --time=00:40:00
 #SBATCH --exclusive
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --output=results/logs/%x-%A_%a.out
 #SBATCH --error=results/logs/%x-%A_%a.err
 # NOTE: --output/--error above are relative to the sbatch submission

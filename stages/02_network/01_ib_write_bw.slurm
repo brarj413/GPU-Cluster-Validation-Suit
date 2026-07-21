@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=val-02-ib-write-bw
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --nodes=2
 #SBATCH --ntasks-per-node=1
 #SBATCH --exclusive
@@ -66,6 +66,11 @@ fi
 mapfile -t NODES < <(scontrol show hostnames "$SLURM_JOB_NODELIST")
 IFS=',' read -ra DEVICES <<< "$DEVICES_ARG"
 DEVICES=("${DEVICES[@]// /}")
+# IB_HCA_LIST (the default source of DEVICES_ARG) is in device:port form, the
+# NCCL_IB_HCA convention (e.g. mlx5_0:1) -- ib_write_bw's -d flag and the
+# /sys/class/infiniband/<dev> path both want the bare device name, so strip
+# any :<port> suffix. A no-op if -d was given bare device names directly.
+DEVICES=("${DEVICES[@]%%:*}")
 
 NUM_NODES="${#NODES[@]}"
 NUM_DEVICES="${#DEVICES[@]}"

@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=val-00-driver-dcgm
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=8
 #SBATCH --cpus-per-task=8

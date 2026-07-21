@@ -4,7 +4,7 @@
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=8
 #SBATCH --time=00:30:00
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --exclusive
 #SBATCH --output=results/logs/%x-%j.out
 #SBATCH --error=results/logs/%x-%j.err
@@ -77,8 +77,7 @@ CKPT_DIR="${LOG_ROOT}/resiliency/run-${SLURM_JOB_ID}/checkpoints"
 NNODES="${SLURM_NNODES}"
 
 mkdir -p "$CKPT_DIR"
-export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n1)
-export MASTER_PORT="${MASTER_PORT:-29500}"
+torch_dist_env
 
 banner "Megatron-Bridge fault tolerance + checkpoint resume — job ${SLURM_JOB_ID}"
 echo " Recipe: ${MBRIDGE_RECIPE}  Fault type: ${MBRIDGE_SIMULATED_FAULT_TYPE}"

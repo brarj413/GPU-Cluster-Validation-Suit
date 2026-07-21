@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=val-02-doca-gpunetio-bw
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --nodes=2
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=1
@@ -38,8 +38,8 @@
 #     installed build, not hardcoded here, since the flag surface is
 #     version-specific.
 #
-# Env vars (set before sbatch, or edit env/cluster.env):
-#   DOCA_TOOLS_ROOT      DOCA install's tools root (default: /opt/mellanox/doca/tools)
+# Env vars (set before sbatch, or edit env/containers.env / env/cluster.env):
+#   DOCA_TOOLS_ROOT      DOCA install's tools root (env/containers.env, default: /opt/mellanox/doca/tools)
 #   DOCA_GPU_PCI_ADDR    GPU PCIe bus ID to bind, e.g. 0000:CA:00.0 (REQUIRED — no default)
 #   DOCA_IB_DEVICE       IB device on the SAME PCIe root complex as the GPU (default: first of $IB_HCA_LIST)
 #   DOCA_GID_INDEX       GID index, must match on client+server (default: $IB_GID_INDEX)
@@ -56,9 +56,10 @@ SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"
 source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="02_network-03_doca_gpunetio_ib_write_bw"
-DOCA_TOOLS_ROOT="${DOCA_TOOLS_ROOT:-/opt/mellanox/doca/tools}"
 TOOL_DIR="${DOCA_TOOLS_ROOT}/gpunetio_ib_write_bw"
-DOCA_IB_DEVICE="${DOCA_IB_DEVICE:-${IB_HCA_LIST%%,*}}"
+# IB_HCA_LIST is in device:port form (e.g. mlx5_0:1); the DOCA -d flag wants
+# the bare device name, so strip the port suffix off the first list entry.
+DOCA_IB_DEVICE="${DOCA_IB_DEVICE:-$(FIRST="${IB_HCA_LIST%%,*}"; echo "${FIRST%%:*}")}"
 DOCA_GID_INDEX="${DOCA_GID_INDEX:-$IB_GID_INDEX}"
 DOCA_BW_THRESHOLD_GBPS="${DOCA_BW_THRESHOLD_GBPS:-0}"
 

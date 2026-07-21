@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=val-02-nccl-collectives
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --nodes=2
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=8

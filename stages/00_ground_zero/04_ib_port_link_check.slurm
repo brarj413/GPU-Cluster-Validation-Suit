@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=val-00-ib-port-link
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --ntasks-per-node=1
 #SBATCH --time=00:10:00
 #SBATCH --output=results/logs/%x-%j.out
@@ -39,30 +39,40 @@ REPORT="${LOG_ROOT}/ib_port_link_${SLURM_JOB_ID:-manual}.tsv"
 mkdir -p "${LOG_ROOT}"
 echo -e "node\thca\tphys_state\tport_state\trate_gbps\tstatus" > "${REPORT}"
 
+# IB_HCA_LIST entries are "device:port" (e.g. mlx5_0:1) -- the NCCL_IB_HCA
+# convention. The device directory under /sys/class/infiniband is named
+# WITHOUT the port suffix (e.g. mlx5_0), and `ibstat` takes the CA name and
+# port number as two separate arguments -- passing "mlx5_0:1" as a single CA
+# name to either always reports MISSING/fails, even on a perfectly healthy
+# port. Split each entry into its CA name and port number before using it.
 srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -c "
   HOST=\$(hostname -s)
   IFS=',' read -ra DEVICES <<< '${IB_HCA_LIST}'
   for dev in \"\${DEVICES[@]}\"; do
-    if ! [ -d \"/sys/class/infiniband/\$dev\" ]; then
+    ca=\"\${dev%%:*}\"
+    port=\"\${dev#*:}\"
+    [ \"\$port\" = \"\$dev\" ] && port=1
+
+    if ! [ -d \"/sys/class/infiniband/\$ca\" ]; then
       echo -e \"\${HOST}\t\${dev}\tMISSING\tMISSING\t0\tCRITICAL\"
       continue
     fi
 
-    STAT=\$(ibstat \"\$dev\" 1 2>/dev/null)
+    STAT=\$(ibstat \"\$ca\" \"\$port\" 2>/dev/null)
     PHYS=\$(echo \"\$STAT\" | grep -oP 'Physical state:\s*\K.*' | tr -d '[:space:]')
-    PORT=\$(echo \"\$STAT\" | grep -oP '^\s*State:\s*\K.*' | tr -d '[:space:]')
+    PORT_STATE=\$(echo \"\$STAT\" | grep -oP '^\s*State:\s*\K.*' | tr -d '[:space:]')
     RATE_RAW=\$(echo \"\$STAT\" | grep -oP 'Rate:\s*\K[0-9]+')
     [ -z \"\$PHYS\" ] && PHYS=unknown
-    [ -z \"\$PORT\" ] && PORT=unknown
+    [ -z \"\$PORT_STATE\" ] && PORT_STATE=unknown
     [ -z \"\$RATE_RAW\" ] && RATE_RAW=0
 
-    if [ \"\$PHYS\" = 'LinkUp' ] && [ \"\$PORT\" = 'Active' ] && [ \"\$RATE_RAW\" -ge '${IB_EXPECTED_RATE_GBPS}' ] 2>/dev/null; then
+    if [ \"\$PHYS\" = 'LinkUp' ] && [ \"\$PORT_STATE\" = 'Active' ] && [ \"\$RATE_RAW\" -ge '${IB_EXPECTED_RATE_GBPS}' ] 2>/dev/null; then
       STATUS=OK
     else
       STATUS=CRITICAL
     fi
 
-    echo -e \"\${HOST}\t\${dev}\t\${PHYS}\t\${PORT}\t\${RATE_RAW}\t\${STATUS}\"
+    echo -e \"\${HOST}\t\${dev}\t\${PHYS}\t\${PORT_STATE}\t\${RATE_RAW}\t\${STATUS}\"
   done
 " | tee -a "${REPORT}"
 

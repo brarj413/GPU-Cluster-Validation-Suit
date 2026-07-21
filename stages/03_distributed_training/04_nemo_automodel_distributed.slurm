@@ -4,7 +4,7 @@
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=8
 #SBATCH --time=00:20:00
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --exclusive
 #SBATCH --output=results/logs/%x-%j.out
 #SBATCH --error=results/logs/%x-%j.err
@@ -68,9 +68,7 @@ done
 AUTOMODEL_HF_MODEL="${AUTOMODEL_HF_MODEL:-HuggingFaceTB/SmolLM2-135M}"
 DISTRIBUTED_OVERRIDE="${SUITE_ROOT}/stages/03_distributed_training/automodel_smoke_distributed.yaml"
 NNODES="${SLURM_NNODES}"
-
-export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n1)
-export MASTER_PORT="${MASTER_PORT:-29500}"
+torch_dist_env
 
 banner "NeMo AutoModel distributed smoke test — job ${SLURM_JOB_ID}"
 echo " Nodes: ${NNODES}  Entrypoint: ${AUTOMODEL_ENTRYPOINT}  Base recipe: ${AUTOMODEL_BASE_RECIPE}"
