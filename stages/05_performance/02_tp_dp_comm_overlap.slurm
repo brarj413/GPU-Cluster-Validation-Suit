@@ -4,7 +4,7 @@
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=1
 #SBATCH --time=00:15:00
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --output=results/logs/%x-%j.out
 #SBATCH --error=results/logs/%x-%j.err
 # NOTE: --output/--error above are relative to the sbatch submission

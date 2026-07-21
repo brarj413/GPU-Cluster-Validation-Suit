@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=val-01-gpu-clock-stability
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --nodes=2
 #SBATCH --ntasks-per-node=8
 #SBATCH --gpus-per-node=8

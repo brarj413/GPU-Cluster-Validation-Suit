@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=val-03-mcore-smoke
-#SBATCH --partition=gpu
+#SBATCH --partition=slinky
 #SBATCH --nodes=2
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=8
@@ -66,8 +66,7 @@ MCORE_NUM_LAYERS="${MCORE_NUM_LAYERS:-4}"
 MCORE_HIDDEN_SIZE="${MCORE_HIDDEN_SIZE:-512}"
 
 NNODES="${SLURM_NNODES}"
-export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n1)
-export MASTER_PORT="${MASTER_PORT:-29500}"
+torch_dist_env
 export WORLD_SIZE=$((NNODES * GPUS_PER_NODE))
 
 if [ -n "${MCORE_CUDA_DEVICE_MAX_CONNECTIONS:-}" ]; then
