@@ -2,6 +2,7 @@
 #SBATCH --job-name=val-00-fabric-manager
 #SBATCH --partition=slinky
 #SBATCH --ntasks-per-node=1
+#SBATCH --gpus-per-node=8
 #SBATCH --time=00:15:00
 #SBATCH --output=results/logs/%x-%j.out
 #SBATCH --error=results/logs/%x-%j.err
