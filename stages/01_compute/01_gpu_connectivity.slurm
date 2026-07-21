@@ -60,6 +60,7 @@ LOG_PATH="${LOG_ROOT}/gpu_connectivity_${SLURM_JOB_ID}.log"
 
 srun --wait=60 --kill-on-bad-exit=1 --jobid "$SLURM_JOB_ID" \
   --container-image="${COMPUTE_PREFLIGHT_IMAGE}" \
+  --container-name="${COMPUTE_PREFLIGHT_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${SUITE_ROOT}:${SUITE_ROOT}" \
   bash -c "$LAUNCHER $PROGRAM" 2>&1 | tee "$LOG_PATH"
 RC=${PIPESTATUS[0]}

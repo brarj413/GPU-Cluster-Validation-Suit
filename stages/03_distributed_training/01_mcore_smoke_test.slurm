@@ -82,6 +82,7 @@ mkdir -p "${LOG_ROOT}"
 
 srun --ntasks="${NNODES}" --ntasks-per-node=1 \
   --container-image="${MEGATRON_IMAGE}" \
+  --container-name="${MEGATRON_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${MEGATRON_LM_ROOT}:${MEGATRON_LM_ROOT}" \
   bash -c '
     set -euo pipefail

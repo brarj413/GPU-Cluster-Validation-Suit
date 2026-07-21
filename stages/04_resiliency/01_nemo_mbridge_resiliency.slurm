@@ -101,6 +101,7 @@ COMMON_OVERRIDES="
 banner "Run 1: baseline training + checkpoint save"
 srun --ntasks="${NNODES}" --ntasks-per-node=1 \
   --container-image="${MEGATRON_IMAGE}" \
+  --container-name="${MEGATRON_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${MEGATRON_BRIDGE_ROOT}:${WORKDIR}" \
   bash -c "
     set -euo pipefail
@@ -131,6 +132,7 @@ fi
 banner "Run 2: resume from checkpoint with a simulated ${MBRIDGE_SIMULATED_FAULT_TYPE} fault"
 srun --ntasks="${NNODES}" --ntasks-per-node=1 --kill-on-bad-exit=0 \
   --container-image="${MEGATRON_IMAGE}" \
+  --container-name="${MEGATRON_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${MEGATRON_BRIDGE_ROOT}:${WORKDIR}" \
   bash -c "
     set -euo pipefail

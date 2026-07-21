@@ -56,6 +56,7 @@ for i in $(seq 0 $((GPUS_PER_NODE - 1))); do
   echo "================ MAMF: ${NODE} GPU ${i} ================"
   srun --overlap --ntasks=1 --gres="gpu:1" \
     --container-image="${COMPUTE_PREFLIGHT_IMAGE}" \
+    --container-name="${COMPUTE_PREFLIGHT_CONTAINER_NAME}" \
     --container-mounts="${CONTAINER_MOUNTS},${SUITE_ROOT}:${SUITE_ROOT}" \
     bash -c "CUDA_VISIBLE_DEVICES=${i} python3 '${SUITE_ROOT}/stages/01_compute/02_mamf_matmul_flops.py' \
       --gpu 0 --dtype bfloat16 --iterations 100 --warmup 50" \
