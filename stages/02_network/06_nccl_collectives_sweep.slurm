@@ -57,7 +57,7 @@ for op in "${OPS[@]}"; do
   srun \
     --mpi=pmix \
     --container-image="${IB_BENCHMARK_IMAGE}" \
-    --container-name="val-nccl-${op}" \
+    --container-name="${IB_BENCHMARK_CONTAINER_NAME}" \
     --container-mounts="${CONTAINER_MOUNTS}" \
     --container-workdir=/workspace \
     bash -lc "

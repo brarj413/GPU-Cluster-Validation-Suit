@@ -104,6 +104,7 @@ torch_dist_env
 
 srun --wait=60 --kill-on-bad-exit=1 --ntasks="${NNODES}" --ntasks-per-node=1 \
   --container-image="${COMPUTE_PREFLIGHT_IMAGE}" \
+  --container-name="${COMPUTE_PREFLIGHT_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${SUITE_ROOT}:${SUITE_ROOT}" \
   bash -c "python3 -u -m torch.distributed.run --nproc_per_node 1 --nnodes ${NNODES} \
     --rdzv_endpoint ${MASTER_ADDR}:${MASTER_PORT} --rdzv_backend c10d --max_restarts 0 \

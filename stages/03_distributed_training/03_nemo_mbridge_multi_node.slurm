@@ -111,6 +111,7 @@ uv run python -m torch.distributed.run \
 # Phase 1: single-process uv sync to warm the shared cache.
 srun --mpi=pmix -N 1 --ntasks=1 \
   --container-image="${MEGATRON_IMAGE}" \
+  --container-name="${MEGATRON_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${MEGATRON_BRIDGE_ROOT}:${WORKDIR}" \
   --no-container-mount-home \
   bash -c "cd ${WORKDIR} && uv sync"
@@ -118,6 +119,7 @@ srun --mpi=pmix -N 1 --ntasks=1 \
 # Phase 2: full multi-node run (uv sync in TRAIN_CMD is now a fast no-op).
 srun --mpi=pmix --no-kill \
   --container-image="${MEGATRON_IMAGE}" \
+  --container-name="${MEGATRON_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${MEGATRON_BRIDGE_ROOT}:${WORKDIR}" \
   --no-container-mount-home \
   bash -c "$TRAIN_CMD" 2>&1 | tee "$LOG_PATH"

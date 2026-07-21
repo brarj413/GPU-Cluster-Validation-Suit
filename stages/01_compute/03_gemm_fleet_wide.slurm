@@ -43,6 +43,7 @@ echo " Results:   ${RESULTS}"
 
 srun --ntasks=$(( SLURM_NNODES * GPUS_PER_NODE )) --ntasks-per-node="${GPUS_PER_NODE}" \
   --container-image="${COMPUTE_PREFLIGHT_IMAGE}" \
+  --container-name="${COMPUTE_PREFLIGHT_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${SUITE_ROOT}:${SUITE_ROOT}" \
   bash -c "
     export CUDA_VISIBLE_DEVICES=\${SLURM_LOCALID}

@@ -108,6 +108,7 @@ BUILD_STEP='
 for node in "$SERVER" "$CLIENT"; do
   srun --overlap --nodes=1 --ntasks=1 --nodelist="$node" \
     --container-image="${DOCA_IMAGE}" \
+    --container-name="${DOCA_CONTAINER_NAME}" \
     --container-mounts="${CONTAINER_MOUNTS}" \
     bash -c "$BUILD_STEP" 2>&1 | tee "${OUT_DIR}/build_${node}.log"
 done
@@ -118,6 +119,7 @@ CLIENT_LOG="${OUT_DIR}/client.log"
 
 srun --overlap --nodes=1 --ntasks=1 --nodelist="$SERVER" \
   --container-image="${DOCA_IMAGE}" \
+  --container-name="${DOCA_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS}" \
   bash -c "
     exec ${TOOL_DIR}/build/server/gpunetio_ib_write_bw_server \
@@ -135,6 +137,7 @@ fi
 
 srun --overlap --nodes=1 --ntasks=1 --nodelist="$CLIENT" \
   --container-image="${DOCA_IMAGE}" \
+  --container-name="${DOCA_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS}" \
   bash -c "
     exec ${TOOL_DIR}/build/client/gpunetio_ib_write_bw_client \
