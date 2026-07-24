@@ -23,16 +23,40 @@ training run.
 
 ## Stages
 
-Run in this order (each stage assumes the previous one passed):
+Run in this order (each stage assumes the previous one passed). **Every stage's
+`00_check_dependencies.slurm` runs first** and checks that stage's required
+host tools / container images are actually present, with a concrete "install
+this package" hint per missing tool (e.g. `ibstat` missing → install
+`infiniband-diags`, `dcgmi` missing → install `datacenter-gpu-manager`) —
+this exists specifically because a missing tool can otherwise fail *silently*
+deep inside a test (see [Verification status](#verification-status)).
+
+For the two stages with real, auto-installable host package gaps
+(`00_ground_zero` needs `infiniband-diags`; `02_network` needs `perftest` +
+`infiniband-diags`), there's also an **opt-in** `00_install_dependencies.slurm`
+alongside the check script. It is **not** run automatically by `run_all.sh` or
+the check script — installing OS packages is a deliberate, explicit action
+you run yourself when a check actually fails:
+
+```bash
+sbatch --nodes=<N> stages/00_ground_zero/00_install_dependencies.slurm  # infiniband-diags
+sbatch --nodes=<N> stages/02_network/00_install_dependencies.slurm      # perftest + infiniband-diags
+```
+
+It auto-detects `apt`/`dnf`/`yum` and is idempotent. It deliberately does
+**not** touch `dcgmi` (datacenter-gpu-manager) or `nvidia-fabricmanager` —
+both must match your installed NVIDIA driver's major version, so installing
+the wrong one can break a working node; the check script prints the exact
+by-hand commands for those instead of guessing a version.
 
 | # | Stage | What it checks |
 |---|-------|-----------------|
-| 00 | [`stages/00_ground_zero/`](stages/00_ground_zero) | Node inventory, driver/DCGM consistency, NVIDIA Fabric Manager / NVLink fabric health, IB/RoCE port link state — the cheapest checks, run first |
-| 01 | [`stages/01_compute/`](stages/01_compute) | GPU-to-GPU NCCL connectivity across the fleet, per-GPU peak matmul FLOPS (MAMF), fleet-wide GEMM outlier detection, sustained-load clock/thermal stability |
-| 02 | [`stages/02_network/`](stages/02_network) | `ib_write_bw`/`ib_write_lat` (CPU-initiated RDMA), DOCA GPUNetIO `ib_write_bw`/`ib_write_lat` (GPU-initiated RDMA), NCCL all-reduce + full collectives sweep, UCX/NIXL/RDMA interconnect readiness |
-| 03 | [`stages/03_distributed_training/`](stages/03_distributed_training) | Real multi-node training smoke tests across three frameworks: Megatron-Core, NeMo Megatron-Bridge, and NeMo AutoModel — plus Megatron-Core's own unit test suite |
-| 04 | [`stages/04_resiliency/`](stages/04_resiliency) | Checkpoint save/resume and a simulated mid-training rank failure, confirming the cluster/framework actually survives a fault |
-| 05 | [`stages/05_performance/`](stages/05_performance) | TP/PP/CP/DP parallelism sizing recommendation + sanity check, TP/DP communication-overlap validation, GPU memory-tuning validation |
+| 00 | [`stages/00_ground_zero/`](stages/00_ground_zero) | Host tool dependency check, then: node inventory, driver/DCGM consistency, NVIDIA Fabric Manager / NVLink fabric health, IB/RoCE port link state — the cheapest checks, run first |
+| 01 | [`stages/01_compute/`](stages/01_compute) | Container runtime/image dependency check, then: GPU-to-GPU NCCL connectivity across the fleet, per-GPU peak matmul FLOPS (MAMF), fleet-wide GEMM outlier detection, sustained-load clock/thermal stability |
+| 02 | [`stages/02_network/`](stages/02_network) | Host tool + container image dependency check, then: `ib_write_bw`/`ib_write_lat` (CPU-initiated RDMA), DOCA GPUNetIO `ib_write_bw`/`ib_write_lat` (GPU-initiated RDMA), NCCL all-reduce + full collectives sweep, UCX/NIXL/RDMA interconnect readiness |
+| 03 | [`stages/03_distributed_training/`](stages/03_distributed_training) | Container + framework checkout dependency check, then: real multi-node training smoke tests across three frameworks: Megatron-Core, NeMo Megatron-Bridge, and NeMo AutoModel — plus Megatron-Core's own unit test suite |
+| 04 | [`stages/04_resiliency/`](stages/04_resiliency) | Container + fault-tolerance launcher dependency check, then: checkpoint save/resume and a simulated mid-training rank failure, confirming the cluster/framework actually survives a fault |
+| 05 | [`stages/05_performance/`](stages/05_performance) | Container + framework checkout dependency check, then: TP/PP/CP/DP parallelism sizing recommendation + sanity check, TP/DP communication-overlap validation, GPU memory-tuning validation |
 
 ## Layout
 
@@ -66,12 +90,30 @@ other way):
 export SUITE_ROOT=/path/to/NVIDIA-Validation-Suit
 ```
 
-Stage 03 (distributed training), 04 (resiliency), and 05 (performance) also
-require you to point at real framework checkouts on shared storage —
-`MEGATRON_LM_ROOT`, `MEGATRON_BRIDGE_ROOT`, `AUTOMODEL_ROOT` — and, for the
-Megatron-Bridge/AutoModel scripts, a recipe name from your checkout
-(`MBRIDGE_RECIPE`, `AUTOMODEL_BASE_RECIPE`). These are deliberately **not**
-defaulted — see each script's header comment for what's required.
+Stage 03 (distributed training), 04 (resiliency), and 05 (performance) need
+real framework checkouts on shared storage — `MEGATRON_LM_ROOT`,
+`MEGATRON_BRIDGE_ROOT`, `AUTOMODEL_ROOT`. These now default to
+`${SUITE_ROOT}/.cache/checkouts/<name>` (`env/paths.env`) and are set up
+automatically — run once:
+
+```bash
+sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
+```
+
+This clones [Megatron-LM](https://github.com/NVIDIA/Megatron-LM),
+[Megatron-Bridge](https://github.com/NVIDIA-NeMo/Megatron-Bridge), and
+[NeMo AutoModel](https://github.com/NVIDIA-NeMo/Automodel) (skipped if
+already present) and syncs each one's dependencies inside the training
+container. `MBRIDGE_RECIPE` also now defaults to Megatron-Bridge's own
+smallest worked-example recipe. Override any of these to point at a checkout
+you already have instead.
+
+`AUTOMODEL_ENTRYPOINT` and `AUTOMODEL_BASE_RECIPE` are the one thing that
+genuinely can't be defaulted — they name a specific recipe script/config
+inside your Automodel checkout. After bootstrapping, look under
+`${AUTOMODEL_ROOT}/recipes/` or `.../examples/` and set them yourself; see
+[`04_nemo_automodel_distributed.slurm`](stages/03_distributed_training/04_nemo_automodel_distributed.slurm)'s
+header comment.
 
 ## Running
 
@@ -129,8 +171,21 @@ against a live `sbatch` submission. Before relying on it:
 - Confirm the DOCA GPUNetIO tool paths/binary names in stage 02's DOCA
   scripts against your actual DOCA install (`ls /opt/mellanox/doca/tools/`)
   — these are version-specific.
-- Supply real `MEGATRON_LM_ROOT` / `MEGATRON_BRIDGE_ROOT` / `AUTOMODEL_ROOT`
-  checkouts and a real recipe name before running stage 03/04/05.
+- Run `sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm`
+  once before stage 03/04/05 (or point `MEGATRON_LM_ROOT` /
+  `MEGATRON_BRIDGE_ROOT` / `AUTOMODEL_ROOT` at checkouts you already have),
+  and set `AUTOMODEL_ENTRYPOINT`/`AUTOMODEL_BASE_RECIPE` for the AutoModel
+  script — those two genuinely can't be defaulted.
+
+A real example of why each stage's `00_check_dependencies.slurm` exists: on
+the reference cluster, `04_ib_port_link_check.slurm` once reported every HCA
+on every node as `CRITICAL` (`unknown`/`0 Gb/s`) even though the fabric was
+completely healthy — the actual cause was `ibstat` not being on `PATH` in the
+non-login shell that script's `srun` step used, and the "command not found"
+error was silently swallowed by a `2>/dev/null`. That's now fixed (the
+ground-zero scripts use a login shell), but it's exactly the class of failure
+`00_check_dependencies.slurm` exists to catch up front, with a named package
+to install, instead of a confusing false-CRITICAL report.
 
 ## Contributing
 

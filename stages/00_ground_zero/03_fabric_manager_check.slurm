@@ -67,7 +67,7 @@ any_critical=0
 any_skipped=0
 
 for node in "${NODES[@]}"; do
-  out=$(timeout "$TIMEOUT_SECS" srun --overlap --nodelist="$node" --ntasks=1 --gres="gpu:${GPUS_PER_NODE}" --time=00:01:00 bash -c '
+  out=$(timeout "$TIMEOUT_SECS" srun --overlap --nodelist="$node" --ntasks=1 --gres="gpu:${GPUS_PER_NODE}" --time=00:01:00 bash -lc '
     if command -v systemctl >/dev/null 2>&1; then
       fm_active=$(systemctl is-active nvidia-fabricmanager 2>/dev/null || echo unknown)
     else

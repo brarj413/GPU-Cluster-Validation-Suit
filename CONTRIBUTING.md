@@ -47,12 +47,18 @@ or editing a script, match the existing conventions:
   output instead of bare `echo` for anything status-relevant.
 - **Exit 0 on PASS/WARN, non-zero on FAIL.** `run_all.sh` gates on the
   script's actual exit code via `sbatch --wait`.
-- **Document required env vars in the script's header comment**, following
-  the existing pattern (e.g. `MEGATRON_LM_ROOT` in
-  `stages/03_distributed_training/01_mcore_smoke_test.slurm`) — explicit
-  `error "X is required" ...; exit 1` checks at the top of the script, not a
-  guessed default, for anything cluster- or checkout-specific that can't be
-  reasonably defaulted.
+- **Document required env vars in the script's header comment.** For
+  anything that genuinely can't be defaulted (e.g. `AUTOMODEL_ENTRYPOINT` in
+  `stages/03_distributed_training/04_nemo_automodel_distributed.slurm` names
+  a specific recipe script inside a checkout) use an explicit
+  `error "X is required" ...; exit 1` check, not a guessed default. For
+  things that CAN be safely defaulted to an auto-bootstrapped location (e.g.
+  `MEGATRON_LM_ROOT` defaults to a shared cache path set up by
+  `stages/03_distributed_training/00_bootstrap_checkouts.slurm`), default
+  the variable in the appropriate `env/*.env` file, but still fail clearly
+  — checking the actual precondition (e.g. `[ ! -d "$PATH" ]`, pointing at
+  the bootstrap script) — rather than silently proceeding against a path
+  that doesn't exist yet.
 - **Prefer editing an existing script over adding a new one** when the
   change is a fix or a small extension of an existing check. Add a new
   script only for a genuinely new check, numbered to sort correctly within

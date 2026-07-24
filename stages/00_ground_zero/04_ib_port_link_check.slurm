@@ -46,7 +46,7 @@ echo -e "node\thca\tphys_state\tport_state\trate_gbps\tstatus" > "${REPORT}"
 # port number as two separate arguments -- passing "mlx5_0:1" as a single CA
 # name to either always reports MISSING/fails, even on a perfectly healthy
 # port. Split each entry into its CA name and port number before using it.
-srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -c "
+srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -lc "
   HOST=\$(hostname -s)
   IFS=',' read -ra DEVICES <<< '${IB_HCA_LIST}'
   for dev in \"\${DEVICES[@]}\"; do

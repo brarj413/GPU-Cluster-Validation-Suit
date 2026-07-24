@@ -33,8 +33,9 @@
 #      TP=2 PP=2 DP=1 layout. This is the part that's actually gated
 #      pass/fail — the report above is advisory only.
 #
-# Required env vars (no defaults — must be set before sbatch):
-#   MEGATRON_BRIDGE_ROOT   Path to a Megatron-Bridge checkout on shared storage.
+# MEGATRON_BRIDGE_ROOT (env/paths.env) defaults to a shared cache path and
+# is bootstrapped automatically -- if it doesn't exist yet, run:
+#   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
 #
 # Overridable env vars:
 #   MODEL_SIZE_B         Dense model size in billions of params, for the
@@ -45,8 +46,7 @@
 #                         your checkout; override if not)
 #
 # Usage:
-#   MEGATRON_BRIDGE_ROOT=/shared/Megatron-Bridge MODEL_SIZE_B=13 \
-#     sbatch stages/05_performance/01_parallelism_strategy_recommendation.slurm
+#   MODEL_SIZE_B=13 sbatch stages/05_performance/01_parallelism_strategy_recommendation.slurm
 # =============================================================================
 
 set -uo pipefail
@@ -56,9 +56,11 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="05_performance-01_parallelism_strategy_recommendation"
 
-if [ -z "${MEGATRON_BRIDGE_ROOT:-}" ]; then
-  error "MEGATRON_BRIDGE_ROOT is required (path to a Megatron-Bridge checkout on shared storage)."
-  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT not set"
+if [ ! -d "${MEGATRON_BRIDGE_ROOT}" ]; then
+  error "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist. Run:"
+  error "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
+  error "to clone and set it up automatically, or set MEGATRON_BRIDGE_ROOT to an existing checkout."
+  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist"
   exit 1
 fi
 

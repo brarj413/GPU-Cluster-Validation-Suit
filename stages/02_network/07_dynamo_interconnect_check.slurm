@@ -83,10 +83,15 @@ print(f\"  verdict: {d['verdict']}\")
   NODE_FAIL=$(python3 -c "import json; d=json.load(open('${JSON_OUT}')); print(d['counts']['fail'])")
   NODE_WARN=$(python3 -c "import json; d=json.load(open('${JSON_OUT}')); print(d['counts']['warn'])")
   NODE_SKIP=$(python3 -c "import json; d=json.load(open('${JSON_OUT}')); print(sum(1 for c in d['checks'] if c['status']=='skipped'))")
+  # Only status=='warn' means ibstat actually ran and found no Active port --
+  # a real, FAIL-worthy transport blocker. status=='skipped' means ibstat
+  # isn't installed on this node at all (see check_interconnect.py's
+  # RETURNCODE_COMMAND_NOT_FOUND handling) -- that's inconclusive, already
+  # counted via ANY_SKIPPED below, and must NOT be treated as "link is down".
   NODE_NO_IB=$(python3 -c "
 import json
 d = json.load(open('${JSON_OUT}'))
-print(1 if any(c['name']=='ib-link' and c['status']!='ok' for c in d['checks']) else 0)
+print(1 if any(c['name']=='ib-link' and c['status']=='warn' for c in d['checks']) else 0)
 ")
 
   [ "$NODE_WARN" -gt 0 ] && ANY_WARN=1

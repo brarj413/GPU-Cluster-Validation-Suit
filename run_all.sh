@@ -29,12 +29,12 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 # stage_dir:script1.slurm script2.slurm ...  (space-separated, in run order)
 STAGES=(
-  "00_ground_zero:01_node_inventory.slurm 02_gpu_driver_dcgm_check.slurm 03_fabric_manager_check.slurm 04_ib_port_link_check.slurm"
-  "01_compute:01_gpu_connectivity.slurm 02_mamf_matmul_flops.slurm 03_gemm_fleet_wide.slurm 04_gpu_clock_stability.slurm"
-  "02_network:01_ib_write_bw.slurm 02_ib_write_lat.slurm 03_doca_gpunetio_ib_write_bw.slurm 04_doca_gpunetio_ib_write_lat.slurm 05_nccl_allreduce.slurm 06_nccl_collectives_sweep.slurm 07_dynamo_interconnect_check.slurm"
-  "03_distributed_training:01_mcore_smoke_test.slurm 02_mcore_testing_suite.slurm 03_nemo_mbridge_multi_node.slurm 04_nemo_automodel_distributed.slurm"
-  "04_resiliency:01_nemo_mbridge_resiliency.slurm"
-  "05_performance:01_parallelism_strategy_recommendation.slurm 02_tp_dp_comm_overlap.slurm 03_memory_tuning.slurm"
+  "00_ground_zero:00_check_dependencies.slurm 01_node_inventory.slurm 02_gpu_driver_dcgm_check.slurm 03_fabric_manager_check.slurm 04_ib_port_link_check.slurm"
+  "01_compute:00_check_dependencies.slurm 01_gpu_connectivity.slurm 02_mamf_matmul_flops.slurm 03_gemm_fleet_wide.slurm 04_gpu_clock_stability.slurm"
+  "02_network:00_check_dependencies.slurm 01_ib_write_bw.slurm 02_ib_write_lat.slurm 03_doca_gpunetio_ib_write_bw.slurm 04_doca_gpunetio_ib_write_lat.slurm 05_nccl_allreduce.slurm 06_nccl_collectives_sweep.slurm 07_dynamo_interconnect_check.slurm"
+  "03_distributed_training:00_check_dependencies.slurm 01_mcore_smoke_test.slurm 02_mcore_testing_suite.slurm 03_nemo_mbridge_multi_node.slurm 04_nemo_automodel_distributed.slurm"
+  "04_resiliency:00_check_dependencies.slurm 01_nemo_mbridge_resiliency.slurm"
+  "05_performance:00_check_dependencies.slurm 01_parallelism_strategy_recommendation.slurm 02_tp_dp_comm_overlap.slurm 03_memory_tuning.slurm"
 )
 
 DRY_RUN=0

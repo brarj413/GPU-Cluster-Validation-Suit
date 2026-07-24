@@ -27,21 +27,23 @@
 # skill's marker convention, matching local development practice (not full
 # CI parity, which uses tests/unit_tests/run_ci_test.sh).
 #
-# Required env vars (no defaults — must be set before sbatch):
-#   MEGATRON_LM_ROOT   Path to a Megatron-LM checkout on shared storage,
-#                      with `uv sync --extra dev` already run once. Some
-#                      tests need data under /opt/data (see
-#                      tests/unit_tests/conftest.py) — supply it via
-#                      MEGATRON_TEST_DATA_MOUNT or expect those specific
-#                      tests to skip/fail outside the canonical CI container.
+# MEGATRON_LM_ROOT (env/paths.env) defaults to a shared cache path and is
+# bootstrapped automatically -- if it doesn't exist yet, run:
+#   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
+# (that runs `uv sync --extra training`; some unit tests additionally need
+# `uv sync --extra dev` -- re-run it by hand inside the checkout if needed).
+# Some tests need data under /opt/data (see tests/unit_tests/conftest.py) —
+# supply it via MEGATRON_TEST_DATA_MOUNT or expect those specific tests to
+# skip/fail outside the canonical CI container.
 #
 # Overridable env vars:
 #   MCORE_TEST_PATH     pytest target (default: tests/unit_tests)
 #   MCORE_TEST_MARKERS  pytest -m expression (default: "not flaky and not flaky_in_dev")
 #
 # Usage:
+#   sbatch stages/03_distributed_training/02_mcore_testing_suite.slurm
 #   MEGATRON_LM_ROOT=/shared/Megatron-LM sbatch \
-#     stages/03_distributed_training/02_mcore_testing_suite.slurm
+#     stages/03_distributed_training/02_mcore_testing_suite.slurm   # use an existing checkout
 # =============================================================================
 
 set -euo pipefail
@@ -51,9 +53,11 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="03_distributed_training-02_mcore_testing_suite"
 
-if [ -z "${MEGATRON_LM_ROOT:-}" ]; then
-  error "MEGATRON_LM_ROOT is required (path to a Megatron-LM checkout on shared storage)."
-  record_result "$STAGE" FAIL "MEGATRON_LM_ROOT not set"
+if [ ! -d "${MEGATRON_LM_ROOT}" ]; then
+  error "MEGATRON_LM_ROOT (${MEGATRON_LM_ROOT}) does not exist. Run:"
+  error "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
+  error "to clone and set it up automatically, or set MEGATRON_LM_ROOT to an existing checkout."
+  record_result "$STAGE" FAIL "MEGATRON_LM_ROOT (${MEGATRON_LM_ROOT}) does not exist"
   exit 1
 fi
 

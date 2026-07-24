@@ -100,6 +100,50 @@ torch_dist_env() {
   export MASTER_PORT="${MASTER_PORT:-29500}"
 }
 
+# --- GPU-NIC pairing auto-detection ------------------------------------------
+# Used by the DOCA GPUNetIO scripts as a DEFAULT for DOCA_GPU_PCI_ADDR when
+# it isn't set: finds a GPU on the SAME PCIe NUMA node as the given IB
+# device, on a specific node. Echoes the GPU's PCI bus ID in nvidia-smi's own
+# format (e.g. 0000:CA:00.0) on success; prints nothing and returns non-zero
+# if no NUMA-matched GPU was found. GPU-NIC pairing is a real hardware
+# precondition (per the doca-gpunetio-ib-write-bw/lat skills) -- this is a
+# best-effort default for the common case, not a substitute for the operator
+# confirming the pairing on an unusual topology. Treat an empty result as
+# "ask the operator", never silently fall back to an unpaired GPU.
+detect_gpu_pci_for_ib_device() {
+  local node="$1" ib_device="$2"
+  local payload="${LOG_ROOT}/detect_gpu_pairing_$$.sh"
+  mkdir -p "${LOG_ROOT}"
+  cat > "$payload" <<'INNEREOF'
+#!/bin/bash
+IB_DEVICE="$1"
+IB_NUMA=$(cat "/sys/class/infiniband/${IB_DEVICE}/device/numa_node" 2>/dev/null)
+[ -z "$IB_NUMA" ] && exit 1
+# Process substitution (not a pipe) so `exit` inside the loop actually exits
+# this script -- piping into `while read` runs the loop in a subshell, where
+# `exit` only ends that subshell and execution would fall through to the
+# unconditional `exit 1` below regardless of whether a match was found.
+while read -r busid; do
+  busid=$(echo "$busid" | tr -d ' \r')
+  bdf=$(echo "$busid" | tr 'A-Z' 'a-z' | grep -oE '[0-9a-f]+:[0-9a-f]+\.[0-9]+$')
+  [ -z "$bdf" ] && continue
+  sys_path=$(ls -d /sys/bus/pci/devices/*"${bdf}" 2>/dev/null | head -1)
+  [ -z "$sys_path" ] && continue
+  gpu_numa=$(cat "${sys_path}/numa_node" 2>/dev/null)
+  if [ -n "$gpu_numa" ] && [ "$gpu_numa" = "$IB_NUMA" ]; then
+    echo "$busid"
+    exit 0
+  fi
+done < <(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader 2>/dev/null)
+exit 1
+INNEREOF
+  chmod +x "$payload"
+  srun --overlap --nodes=1 --ntasks=1 --nodelist="$node" bash -l "$payload" "$ib_device" 2>/dev/null
+  local rc=$?
+  rm -f "$payload"
+  return $rc
+}
+
 # --- Stage result tracking ----------------------------------------------------
 # Every stage script calls record_result at the end so run_all.sh can gate on
 # whether to proceed to the next stage. STATUS must be PASS, FAIL, or WARN.
