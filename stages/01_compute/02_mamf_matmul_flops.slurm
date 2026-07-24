@@ -54,7 +54,18 @@ FAIL_COUNT=0
 for i in $(seq 0 $((GPUS_PER_NODE - 1))); do
   export WANDB_RUN_NAME="mamf-${NODE}-gpu${i}"
   echo "================ MAMF: ${NODE} GPU ${i} ================"
-  srun --overlap --ntasks=1 --gres="gpu:1" \
+  # No --gres restriction here: the job already holds all GPUS_PER_NODE GPUs
+  # via the top-level --gpus-per-node, and CUDA_VISIBLE_DEVICES=${i} below
+  # selects among that full set. Adding a per-step --gres=gpu:1 on top of
+  # that would let Slurm/pyxis choose which SINGLE physical GPU to expose to
+  # the container -- not necessarily GPU ${i} -- so CUDA_VISIBLE_DEVICES=${i}
+  # would then be selecting a device index that doesn't exist in the
+  # container's already-narrowed view. That mismatch is exactly what caused
+  # "CUDA is not available!" for the higher GPU indices in this loop.
+  # --nodes=1 pins this step to the single node this array task owns, in
+  # case the job was submitted with more nodes than the script's own
+  # --array/--nodes=1 design expects (e.g. `sbatch -N 2 ...` overriding it).
+  srun --overlap --ntasks=1 --nodes=1 --nodelist="${NODE}" \
     --container-image="${COMPUTE_PREFLIGHT_IMAGE}" \
     --container-name="${COMPUTE_PREFLIGHT_CONTAINER_NAME}" \
     --container-mounts="${CONTAINER_MOUNTS},${SUITE_ROOT}:${SUITE_ROOT}" \

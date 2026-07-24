@@ -39,7 +39,7 @@ REPORT="${LOG_ROOT}/node_inventory_${SLURM_JOB_ID:-manual}.tsv"
 mkdir -p "${LOG_ROOT}"
 echo -e "node\thostname\tkernel\tos\tdriver_version\tgpu_count\tgpu_model" > "${REPORT}"
 
-srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -c '
+srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -lc '
   HOST=$(hostname -s)
   KERNEL=$(uname -r)
   OS=$( (grep -m1 PRETTY_NAME /etc/os-release 2>/dev/null || echo "PRETTY_NAME=unknown") | cut -d= -f2 | tr -d \")

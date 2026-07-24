@@ -34,9 +34,10 @@
 # followed by a restart (not a hard failure), and the final iteration count
 # matches TRAIN_ITERS with no NaN loss.
 #
-# Required env vars (no defaults — must be set before sbatch):
-#   MEGATRON_BRIDGE_ROOT   Path to a Megatron-Bridge checkout on shared storage.
-#   MBRIDGE_RECIPE         Recipe name for run_recipe.py --recipe <name>.
+# MEGATRON_BRIDGE_ROOT and MBRIDGE_RECIPE (env/paths.env) default to a
+# shared cache path + Megatron-Bridge's own smallest worked-example recipe.
+# If MEGATRON_BRIDGE_ROOT doesn't exist yet, run:
+#   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
 #
 # Overridable env vars:
 #   MBRIDGE_TP, MBRIDGE_PP        Parallelism sizes (default 1, 1)
@@ -45,6 +46,7 @@
 #   MBRIDGE_SIMULATED_FAULT_TYPE  rank_hung | rank_killed | random (default rank_killed)
 #
 # Usage:
+#   sbatch --nodes=2 stages/04_resiliency/01_nemo_mbridge_resiliency.slurm
 #   MEGATRON_BRIDGE_ROOT=/shared/Megatron-Bridge MBRIDGE_RECIPE=<recipe> \
 #     sbatch --nodes=2 stages/04_resiliency/01_nemo_mbridge_resiliency.slurm
 # =============================================================================
@@ -56,14 +58,11 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="04_resiliency-01_nemo_mbridge_resiliency"
 
-if [ -z "${MEGATRON_BRIDGE_ROOT:-}" ]; then
-  error "MEGATRON_BRIDGE_ROOT is required (path to a Megatron-Bridge checkout on shared storage)."
-  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT not set"
-  exit 1
-fi
-if [ -z "${MBRIDGE_RECIPE:-}" ]; then
-  error "MBRIDGE_RECIPE is required — pick the smallest/fastest recipe your Megatron-Bridge checkout ships."
-  record_result "$STAGE" FAIL "MBRIDGE_RECIPE not set"
+if [ ! -d "${MEGATRON_BRIDGE_ROOT}" ]; then
+  error "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist. Run:"
+  error "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
+  error "to clone and set it up automatically, or set MEGATRON_BRIDGE_ROOT to an existing checkout."
+  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist"
   exit 1
 fi
 

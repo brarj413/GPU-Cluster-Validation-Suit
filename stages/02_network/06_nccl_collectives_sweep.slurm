@@ -25,7 +25,7 @@
 #
 # Usage:
 #   sbatch --nodes=<N> stages/02_network/06_nccl_collectives_sweep.slurm
-#   NCCL_OPS="allgather,reducescatter" sbatch ...   # subset of ops
+#   NCCL_OPS="allgather,reduce_scatter" sbatch ...   # subset of ops
 # =============================================================================
 
 set -uo pipefail
@@ -34,7 +34,10 @@ SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"
 source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="02_network-06_nccl_collectives_sweep"
-NCCL_OPS="${NCCL_OPS:-allgather,reducescatter,alltoall,broadcast,sendrecv}"
+# Op names must match /workspace/microbenchmarks/nccl_tests.sh --op <name>'s
+# own vocabulary exactly (confirmed via its usage output): reduce_scatter
+# has an underscore, unlike allgather/alltoall/broadcast/sendrecv which don't.
+NCCL_OPS="${NCCL_OPS:-allgather,reduce_scatter,alltoall,broadcast,sendrecv}"
 NCCL_MIN_SIZE="${NCCL_MIN_SIZE:-8M}"
 NCCL_MAX_SIZE="${NCCL_MAX_SIZE:-2G}"
 

@@ -31,9 +31,10 @@
 # (pure data-parallel) so it's left unset by default; override
 # MCORE_CUDA_DEVICE_MAX_CONNECTIONS explicitly if you raise TP/CP.
 #
-# Required env vars (no defaults — must be set before sbatch):
-#   MEGATRON_LM_ROOT   Path to a Megatron-LM checkout on shared storage,
-#                      with `uv sync --extra training` already run once.
+# MEGATRON_LM_ROOT (env/paths.env) defaults to a shared cache path and is
+# bootstrapped automatically -- if it doesn't exist yet, run:
+#   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
+# Or set MEGATRON_LM_ROOT to an existing checkout instead.
 #
 # Overridable env vars:
 #   MCORE_TP, MCORE_PP        Tensor/pipeline parallel size (default 1, 1)
@@ -42,8 +43,9 @@
 #   MCORE_HIDDEN_SIZE         Model width (default 512)
 #
 # Usage:
+#   sbatch --nodes=2 stages/03_distributed_training/01_mcore_smoke_test.slurm
 #   MEGATRON_LM_ROOT=/shared/Megatron-LM sbatch --nodes=2 \
-#     stages/03_distributed_training/01_mcore_smoke_test.slurm
+#     stages/03_distributed_training/01_mcore_smoke_test.slurm   # use an existing checkout
 # =============================================================================
 
 set -euo pipefail
@@ -53,9 +55,11 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="03_distributed_training-01_mcore_smoke_test"
 
-if [ -z "${MEGATRON_LM_ROOT:-}" ]; then
-  error "MEGATRON_LM_ROOT is required (path to a Megatron-LM checkout on shared storage)."
-  record_result "$STAGE" FAIL "MEGATRON_LM_ROOT not set"
+if [ ! -d "${MEGATRON_LM_ROOT}" ]; then
+  error "MEGATRON_LM_ROOT (${MEGATRON_LM_ROOT}) does not exist. Run:"
+  error "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
+  error "to clone and set it up automatically, or set MEGATRON_LM_ROOT to an existing checkout."
+  record_result "$STAGE" FAIL "MEGATRON_LM_ROOT (${MEGATRON_LM_ROOT}) does not exist"
   exit 1
 fi
 

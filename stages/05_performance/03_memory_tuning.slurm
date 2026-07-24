@@ -36,9 +36,10 @@
 # FAILs, the first thing to try is confirming expandable_segments is set,
 # not resizing parallelism.
 #
-# Required env vars (no defaults — must be set before sbatch):
-#   MEGATRON_BRIDGE_ROOT   Path to a Megatron-Bridge checkout on shared storage.
-#   MBRIDGE_RECIPE         Recipe name for run_recipe.py --recipe <name>.
+# MEGATRON_BRIDGE_ROOT and MBRIDGE_RECIPE (env/paths.env) default to a
+# shared cache path + Megatron-Bridge's own smallest worked-example recipe.
+# If MEGATRON_BRIDGE_ROOT doesn't exist yet, run:
+#   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
 #
 # Overridable env vars:
 #   MEM_WARN_PCT   Peak memory.used / memory.total ratio that triggers a
@@ -46,8 +47,7 @@
 #   MBRIDGE_TRAIN_ITERS  Iterations for the sampled run (default 10)
 #
 # Usage:
-#   MEGATRON_BRIDGE_ROOT=/shared/Megatron-Bridge MBRIDGE_RECIPE=<recipe> \
-#     sbatch stages/05_performance/03_memory_tuning.slurm
+#   sbatch stages/05_performance/03_memory_tuning.slurm
 # =============================================================================
 
 set -uo pipefail
@@ -57,14 +57,11 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="05_performance-03_memory_tuning"
 
-if [ -z "${MEGATRON_BRIDGE_ROOT:-}" ]; then
-  error "MEGATRON_BRIDGE_ROOT is required (path to a Megatron-Bridge checkout on shared storage)."
-  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT not set"
-  exit 1
-fi
-if [ -z "${MBRIDGE_RECIPE:-}" ]; then
-  error "MBRIDGE_RECIPE is required — pick the smallest/fastest recipe your Megatron-Bridge checkout ships."
-  record_result "$STAGE" FAIL "MBRIDGE_RECIPE not set"
+if [ ! -d "${MEGATRON_BRIDGE_ROOT}" ]; then
+  error "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist. Run:"
+  error "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
+  error "to clone and set it up automatically, or set MEGATRON_BRIDGE_ROOT to an existing checkout."
+  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist"
   exit 1
 fi
 

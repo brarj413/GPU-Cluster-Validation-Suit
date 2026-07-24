@@ -28,14 +28,13 @@
 # diverge in how they bootstrap distributed state even on an already-proven-
 # healthy fabric.
 #
-# Required env vars (no defaults — must be set before sbatch):
-#   MEGATRON_BRIDGE_ROOT   Path to a Megatron-Bridge checkout on shared
-#                          storage (mounted at /opt/Megatron-Bridge in-container).
-#   MBRIDGE_RECIPE         Recipe name for `scripts/training/run_recipe.py
-#                          --recipe <name>`. Pick the smallest/fastest recipe
-#                          your Megatron-Bridge checkout ships (see
-#                          `scripts/training/run_recipe.py --help` or the
-#                          recipes/ directory) — no default is guessed here.
+# MEGATRON_BRIDGE_ROOT and MBRIDGE_RECIPE (env/paths.env) default to a
+# shared cache path + Megatron-Bridge's own smallest worked-example recipe,
+# and MEGATRON_BRIDGE_ROOT is bootstrapped automatically -- if it doesn't
+# exist yet, run:
+#   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
+# Override MBRIDGE_RECIPE if your checkout doesn't ship the default recipe
+# (see `scripts/training/run_recipe.py --help` or the recipes/ directory).
 #
 # Overridable env vars:
 #   MBRIDGE_TP, MBRIDGE_PP   Parallelism sizes (default 1, 1)
@@ -43,6 +42,7 @@
 #   MBRIDGE_TRAIN_ITERS      Smoke-test iteration count (default 20)
 #
 # Usage:
+#   sbatch --nodes=2 stages/03_distributed_training/03_nemo_mbridge_multi_node.slurm
 #   MEGATRON_BRIDGE_ROOT=/shared/Megatron-Bridge MBRIDGE_RECIPE=<recipe> \
 #     sbatch --nodes=2 stages/03_distributed_training/03_nemo_mbridge_multi_node.slurm
 # =============================================================================
@@ -54,15 +54,11 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="03_distributed_training-03_nemo_mbridge_multi_node"
 
-if [ -z "${MEGATRON_BRIDGE_ROOT:-}" ]; then
-  error "MEGATRON_BRIDGE_ROOT is required (path to a Megatron-Bridge checkout on shared storage)."
-  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT not set"
-  exit 1
-fi
-if [ -z "${MBRIDGE_RECIPE:-}" ]; then
-  error "MBRIDGE_RECIPE is required — pick the smallest/fastest recipe your Megatron-Bridge"
-  error "checkout ships (see 'scripts/training/run_recipe.py --help' or the recipes/ directory)."
-  record_result "$STAGE" FAIL "MBRIDGE_RECIPE not set"
+if [ ! -d "${MEGATRON_BRIDGE_ROOT}" ]; then
+  error "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist. Run:"
+  error "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
+  error "to clone and set it up automatically, or set MEGATRON_BRIDGE_ROOT to an existing checkout."
+  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist"
   exit 1
 fi
 

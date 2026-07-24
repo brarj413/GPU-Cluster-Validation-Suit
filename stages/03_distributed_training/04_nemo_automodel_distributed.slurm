@@ -27,13 +27,14 @@
 # — distinct from Megatron-Core (test 1) and Megatron-Bridge (test 3), which
 # bootstrap distributed state differently even on an already-proven fabric.
 #
-# Required env vars (no defaults — must be set before sbatch):
-#   AUTOMODEL_ROOT           Path to a NeMo AutoModel checkout on shared storage.
-#   AUTOMODEL_ENTRYPOINT     Training entrypoint script, relative to
-#                            AUTOMODEL_ROOT (e.g. a recipe launcher under
-#                            recipes/ or examples/ in your checkout — this
-#                            suite does not guess a path since it is
-#                            version/checkout-specific).
+# AUTOMODEL_ROOT (env/paths.env) defaults to a shared cache path and is
+# bootstrapped automatically -- if it doesn't exist yet, run:
+#   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
+#
+# Still required (no default — genuinely can't be guessed, checkout- and
+# recipe-specific; look under ${AUTOMODEL_ROOT}/recipes/ or .../examples/
+# after bootstrapping):
+#   AUTOMODEL_ENTRYPOINT     Training entrypoint script, relative to AUTOMODEL_ROOT.
 #   AUTOMODEL_BASE_RECIPE    Base recipe YAML (relative to AUTOMODEL_ROOT)
 #                            to smoke-test; pick the smallest/fastest one
 #                            your checkout ships.
@@ -44,7 +45,6 @@
 #                        if it expects a specific model)
 #
 # Usage:
-#   AUTOMODEL_ROOT=/shared/Automodel \
 #   AUTOMODEL_ENTRYPOINT=recipes/llm/finetune.py \
 #   AUTOMODEL_BASE_RECIPE=recipes/llm/llama3_2_1b.yaml \
 #     sbatch --nodes=2 stages/03_distributed_training/04_nemo_automodel_distributed.slurm
@@ -57,7 +57,15 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="03_distributed_training-04_nemo_automodel_distributed"
 
-for var in AUTOMODEL_ROOT AUTOMODEL_ENTRYPOINT AUTOMODEL_BASE_RECIPE; do
+if [ ! -d "${AUTOMODEL_ROOT}" ]; then
+  error "AUTOMODEL_ROOT (${AUTOMODEL_ROOT}) does not exist. Run:"
+  error "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
+  error "to clone and set it up automatically, or set AUTOMODEL_ROOT to an existing checkout."
+  record_result "$STAGE" FAIL "AUTOMODEL_ROOT (${AUTOMODEL_ROOT}) does not exist"
+  exit 1
+fi
+
+for var in AUTOMODEL_ENTRYPOINT AUTOMODEL_BASE_RECIPE; do
   if [ -z "${!var:-}" ]; then
     error "${var} is required — see this script's header comment for what it should point to."
     record_result "$STAGE" FAIL "${var} not set"

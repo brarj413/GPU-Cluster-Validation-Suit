@@ -40,7 +40,7 @@ REPORT="${LOG_ROOT}/driver_dcgm_${SLURM_JOB_ID:-manual}.tsv"
 mkdir -p "${LOG_ROOT}"
 echo -e "node\tdriver_version\tdcgm_present\tdcgm_diag_result" > "${REPORT}"
 
-srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -c '
+srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -lc '
   HOST=$(hostname -s)
   DRIVER=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1)
   [ -z "$DRIVER" ] && DRIVER="MISSING"

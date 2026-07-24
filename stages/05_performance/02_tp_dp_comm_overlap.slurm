@@ -32,12 +32,12 @@
 #   nemo_run is importable in the container, and treated as WARN (not
 #   FAIL) if skipped.
 #
-# Required env vars (no defaults — must be set before sbatch):
-#   MEGATRON_BRIDGE_ROOT   Path to a Megatron-Bridge checkout on shared storage.
+# MEGATRON_BRIDGE_ROOT (env/paths.env) defaults to a shared cache path and
+# is bootstrapped automatically -- if it doesn't exist yet, run:
+#   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
 #
 # Usage:
-#   MEGATRON_BRIDGE_ROOT=/shared/Megatron-Bridge \
-#     sbatch stages/05_performance/02_tp_dp_comm_overlap.slurm
+#   sbatch stages/05_performance/02_tp_dp_comm_overlap.slurm
 # =============================================================================
 
 set -uo pipefail
@@ -47,9 +47,11 @@ source "${SUITE_ROOT}/common/00_common.sh"
 
 STAGE="05_performance-02_tp_dp_comm_overlap"
 
-if [ -z "${MEGATRON_BRIDGE_ROOT:-}" ]; then
-  error "MEGATRON_BRIDGE_ROOT is required (path to a Megatron-Bridge checkout on shared storage)."
-  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT not set"
+if [ ! -d "${MEGATRON_BRIDGE_ROOT}" ]; then
+  error "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist. Run:"
+  error "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
+  error "to clone and set it up automatically, or set MEGATRON_BRIDGE_ROOT to an existing checkout."
+  record_result "$STAGE" FAIL "MEGATRON_BRIDGE_ROOT (${MEGATRON_BRIDGE_ROOT}) does not exist"
   exit 1
 fi
 
