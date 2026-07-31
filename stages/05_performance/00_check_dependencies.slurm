@@ -34,7 +34,13 @@ banner "Container + framework checkout dependency check — job ${SLURM_JOB_ID:-
 echo " Image: ${MEGATRON_IMAGE}"
 
 FAIL_COUNT=0
-WARN_COUNT=0
+
+if srun --overlap --ntasks=1 bash -lc 'command -v python3' >/dev/null 2>&1; then
+  ok "host python3 found for the parallelism recommendation"
+else
+  error "host python3 is missing; automatic training dependency setup should install it."
+  FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
 
 CHECK_LOG="${LOG_ROOT}/check_deps_performance_${SLURM_JOB_ID:-manual}.log"
 mkdir -p "${LOG_ROOT}"
@@ -42,10 +48,11 @@ mkdir -p "${LOG_ROOT}"
 srun --ntasks=1 --ntasks-per-node=1 \
   --container-image="${MEGATRON_IMAGE}" \
   --container-name="${MEGATRON_CONTAINER_NAME}" \
-  --container-mounts="${CONTAINER_MOUNTS}" \
+  --container-mounts="${CONTAINER_MOUNTS},${MEGATRON_BRIDGE_ROOT}:/opt/Megatron-Bridge" \
   bash -c '
     echo "CONTAINER_STARTED"
     command -v uv >/dev/null 2>&1 && echo "UV_OK" || echo "UV_MISSING"
+    cd /opt/Megatron-Bridge 2>/dev/null || exit 0
     uv run python -m pytest --version >/dev/null 2>&1 && echo "PYTEST_OK" || echo "PYTEST_MISSING"
   ' 2>&1 | tee "$CHECK_LOG"
 
@@ -63,24 +70,18 @@ else
   if grep -q "PYTEST_OK" "$CHECK_LOG"; then
     ok "pytest available inside ${MEGATRON_IMAGE}"
   else
-    warn "pytest not available (or 'uv run python -m pytest' failed) inside ${MEGATRON_IMAGE} —"
-    warn "02_tp_dp_comm_overlap.slurm needs it to run Bridge's comm-overlap unit test coverage."
-    WARN_COUNT=$((WARN_COUNT + 1))
+    error "pytest is not available through the synced Megatron-Bridge environment."
+    FAIL_COUNT=$((FAIL_COUNT + 1))
   fi
 fi
 
-# MEGATRON_BRIDGE_ROOT (env/paths.env) always has a value (default: a
-# shared cache path); the question is whether it exists yet, i.e. whether
-# 00_bootstrap_checkouts.slurm has been run. WARN, not FAIL -- fully
-# auto-fixable and expected on a fresh setup.
+# MEGATRON_BRIDGE_ROOT should have been populated by automatic bootstrap.
 banner "Framework checkout root"
 if srun --overlap --ntasks=1 bash -lc "test -d '${MEGATRON_BRIDGE_ROOT}'" >/dev/null 2>&1; then
   ok "MEGATRON_BRIDGE_ROOT=${MEGATRON_BRIDGE_ROOT} exists"
 else
-  warn "MEGATRON_BRIDGE_ROOT=${MEGATRON_BRIDGE_ROOT} does not exist yet -- run:"
-  warn "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
-  warn "to clone and set it up automatically, or set MEGATRON_BRIDGE_ROOT to an existing checkout."
-  WARN_COUNT=$((WARN_COUNT + 1))
+  error "MEGATRON_BRIDGE_ROOT=${MEGATRON_BRIDGE_ROOT} is missing after automatic bootstrap."
+  FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 
 banner "Dependency check summary"
@@ -89,10 +90,5 @@ if [ "$FAIL_COUNT" -gt 0 ]; then
   exit 1
 fi
 
-if [ "$WARN_COUNT" -gt 0 ]; then
-  record_result "$STAGE" WARN "container/uv OK; ${WARN_COUNT} item(s) need attention before this stage runs cleanly"
-else
-  record_result "$STAGE" PASS "container starts with uv + pytest, MEGATRON_BRIDGE_ROOT exists"
-fi
-
+record_result "$STAGE" PASS "container starts with uv + pytest, MEGATRON_BRIDGE_ROOT exists"
 echo "FINISHED $(date -u '+%Y-%m-%dT%H:%M:%SZ')"

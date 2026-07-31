@@ -2,7 +2,6 @@
 #SBATCH --job-name=val-02-install-deps
 #SBATCH --partition=slinky
 #SBATCH --ntasks-per-node=1
-#SBATCH --gpus-per-node=1
 #SBATCH --time=00:15:00
 #SBATCH --output=results/logs/%x-%j.out
 #SBATCH --error=results/logs/%x-%j.err
@@ -13,10 +12,8 @@
 # STAGE 02 — Install missing host dependencies (perftest, infiniband-diags,
 # the ibv_devinfo provider, kmod)
 #
-# OPT-IN remediation script, NOT run automatically by run_all.sh or
-# 00_check_dependencies.slurm — those only diagnose and print an install
-# hint. Run this explicitly, on every node that's missing the tools, when
-# you actually want them installed:
+# Invoked automatically by run_all.sh unless --no-auto-install is passed.
+# It can also be submitted explicitly:
 #
 #   sbatch --nodes=<N> stages/02_network/00_install_dependencies.slurm
 #   # then re-run the check:
@@ -51,77 +48,19 @@ STAGE="02_network-00_install_dependencies"
 banner "Installing network stage host dependencies — job ${SLURM_JOB_ID:-manual}"
 echo " Nodes: ${SLURM_JOB_NODELIST:-?}"
 
-PAYLOAD_SCRIPT="${LOG_ROOT}/install_deps_network_payload.sh"
 mkdir -p "${LOG_ROOT}"
-cat > "$PAYLOAD_SCRIPT" <<'INNEREOF'
-#!/bin/bash
-set -uo pipefail
-HOST=$(hostname -s)
-
-if command -v apt-get >/dev/null 2>&1; then
-  PKG_MGR=apt
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq || true
-elif command -v dnf >/dev/null 2>&1; then
-  PKG_MGR=dnf
-elif command -v yum >/dev/null 2>&1; then
-  PKG_MGR=yum
-else
-  echo "[${HOST}] FATAL: no supported package manager (apt-get/dnf/yum) found." >&2
-  exit 2
-fi
-echo "[${HOST}] package manager: ${PKG_MGR}"
-
-# Installs one package at a time so a name that doesn't exist on this
-# distro/repo (e.g. libibverbs-utils vs rdma-core) only skips that one
-# candidate instead of aborting the whole run.
-install_pkg() {
-  local pkg="$1"
-  echo "[${HOST}] installing: ${pkg}"
-  case "$PKG_MGR" in
-    apt) apt-get install -y -qq "$pkg" ;;
-    dnf) dnf install -y -q "$pkg" ;;
-    yum) yum install -y -q "$pkg" ;;
-  esac
-  if [ $? -eq 0 ]; then
-    echo "[${HOST}]   ${pkg}: install OK"
-  else
-    echo "[${HOST}]   ${pkg}: install failed/not found in repo -- continuing" >&2
-  fi
-}
-
-# Required for this stage's tests.
-install_pkg perftest
-install_pkg infiniband-diags
-# ibv_devinfo's package name varies by distro/version; try both, ignore
-# whichever one doesn't exist on this system.
-install_pkg rdma-core
-install_pkg libibverbs-utils
-# lsmod, used by 07_dynamo_interconnect_check.slurm's kernel-module probe.
-install_pkg kmod
-
-echo "[${HOST}] verifying binaries are now on PATH..."
-FAIL=0
-for bin in ib_write_bw ib_write_lat ibstat ibdev2netdev; do
-  if command -v "$bin" >/dev/null 2>&1; then
-    echo "[${HOST}]   ${bin}: OK"
-  else
-    echo "[${HOST}]   ${bin}: STILL MISSING (required)" >&2
-    FAIL=1
-  fi
-done
-for bin in ibv_devinfo lsmod; do
-  if command -v "$bin" >/dev/null 2>&1; then
-    echo "[${HOST}]   ${bin}: OK"
-  else
-    echo "[${HOST}]   ${bin}: still missing (optional -- neither package name matched on this distro; install by hand if needed)" >&2
-  fi
-done
-exit "$FAIL"
-INNEREOF
-chmod +x "$PAYLOAD_SCRIPT"
-
-srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -l "$PAYLOAD_SCRIPT"
+srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 \
+  bash -l "${SUITE_ROOT}/common/install_host_dependencies.sh" \
+  "ib_write_bw|perftest|yes|InfiniBand bandwidth test" \
+  "ib_write_lat|perftest|yes|InfiniBand latency test" \
+  "ibstat|infiniband-diags|yes|InfiniBand discovery" \
+  "ibdev2netdev|infiniband-diags|yes|RDMA-to-network mapping" \
+  "ibv_devinfo|rdma-core,libibverbs-utils,ibverbs-utils|no|RDMA diagnostics" \
+  "lsmod|kmod|no|GPUDirect module diagnostics" \
+  "python3|python3|yes|Dynamo interconnect validation" \
+  "pkill|procps,procps-ng|yes|perftest server cleanup" \
+  "timeout|coreutils|yes|bounded network commands" \
+  "ip|iproute2,iproute|yes|network-interface discovery"
 RC=$?
 
 banner "Install summary"
@@ -131,6 +70,6 @@ if [ "$RC" -ne 0 ]; then
   exit 1
 fi
 
-ok "Required binaries (ib_write_bw, ib_write_lat, ibstat, ibdev2netdev) confirmed present on every node."
+ok "All safe required network host tools are present on every node."
 record_result "$STAGE" PASS "required network tools installed and verified on every node"
 echo "FINISHED $(date -u '+%Y-%m-%dT%H:%M:%SZ')"

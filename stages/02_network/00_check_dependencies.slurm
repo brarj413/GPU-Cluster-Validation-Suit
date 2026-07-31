@@ -54,6 +54,9 @@ TOOLS=(
   "ibv_devinfo|no|07 (indirect)|rdma-core or libibverbs-utils (varies by distro) -- run stages/02_network/00_install_dependencies.slurm to auto-install"
   "lsmod|no|07 (GPUDirect RDMA module check)|kmod -- run stages/02_network/00_install_dependencies.slurm to auto-install"
   "python3|yes|07|base OS package python3"
+  "timeout|yes|01-04|coreutils -- installed automatically by run_all.sh"
+  "pkill|yes|01,02 server cleanup|procps/procps-ng -- installed automatically by run_all.sh"
+  "ip|yes|network discovery|iproute2/iproute -- installed automatically by run_all.sh"
 )
 
 for entry in "${TOOLS[@]}"; do
@@ -83,6 +86,14 @@ if [ "$MISSING_REQUIRED_COUNT" -gt 0 ]; then
   FAIL_COUNT=$((FAIL_COUNT + MISSING_REQUIRED_COUNT))
 fi
 
+if srun --mpi=list 2>&1 | grep -qi pmix; then
+  ok "Slurm advertises PMIx support required by NCCL container launchers"
+else
+  error "Slurm does not advertise PMIx support ('srun --mpi=list')."
+  error "An administrator must configure Slurm PMIx; this is not safe for the suite to install."
+  FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
 # --- Container images: do they actually start? ------------------------------
 # Parallel arrays, not a colon-delimited "label:image:name" string -- image
 # references themselves contain colons (the :tag part, e.g.
@@ -98,15 +109,23 @@ for i in "${!IMAGE_LABELS[@]}"; do
   image="${IMAGE_REFS[$i]}"
   cname="${IMAGE_CNAMES[$i]}"
   CHECK_LOG="${LOG_ROOT}/check_deps_${label}_${SLURM_JOB_ID:-manual}.log"
+  if [ "$label" = IB_BENCHMARK_IMAGE ]; then
+    image_check='test -x /workspace/microbenchmarks/nccl_tests.sh && echo CONTAINER_READY'
+  else
+    image_check="command -v meson >/dev/null &&
+      test -d '${DOCA_TOOLS_ROOT}/gpunetio_ib_write_bw' &&
+      test -d '${DOCA_TOOLS_ROOT}/gpunetio_ib_write_lat' &&
+      echo CONTAINER_READY"
+  fi
   if srun --overlap --ntasks=1 --nodes=1 \
       --container-image="${image}" \
       --container-name="${cname}" \
       --container-mounts="${CONTAINER_MOUNTS}" \
-      bash -c 'echo CONTAINER_STARTED' > "$CHECK_LOG" 2>&1 && grep -q CONTAINER_STARTED "$CHECK_LOG"; then
-    ok "${label} (${image}) starts cleanly"
+      bash -c "$image_check" > "$CHECK_LOG" 2>&1 && grep -q CONTAINER_READY "$CHECK_LOG"; then
+    ok "${label} (${image}) starts and contains the required tools"
   else
-    error "${label} (${image}) failed to start -- confirm the image name/tag in"
-    error "env/containers.env is correct and pullable from this cluster. See ${CHECK_LOG}."
+    error "${label} (${image}) failed to start or lacks required tools. Confirm"
+    error "the image/tag and tool paths in env/containers.env. See ${CHECK_LOG}."
     FAIL_COUNT=$((FAIL_COUNT + 1))
   fi
 done

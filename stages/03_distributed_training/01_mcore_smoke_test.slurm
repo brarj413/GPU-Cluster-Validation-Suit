@@ -48,7 +48,7 @@
 #     stages/03_distributed_training/01_mcore_smoke_test.slurm   # use an existing checkout
 # =============================================================================
 
-set -euo pipefail
+set -uo pipefail
 
 SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"
 source "${SUITE_ROOT}/common/00_common.sh"

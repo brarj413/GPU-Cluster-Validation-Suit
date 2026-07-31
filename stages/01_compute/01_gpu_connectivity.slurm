@@ -25,7 +25,7 @@
 #     stages/01_compute/01_gpu_connectivity.slurm
 # =============================================================================
 
-set -eo pipefail
+set -o pipefail
 set -x
 
 SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"

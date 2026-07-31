@@ -210,29 +210,70 @@ parse_ibstatus_400_ports() {
   '
 }
 
+probe_sysfs_ib_ports() {
+  local expected_rate="${1:-400}" sysfs_root="${2:-/sys/class/infiniband}"
+  local device port_dir port state phys rate layer
+
+  [ -d "$sysfs_root" ] || return 1
+  for device in "$sysfs_root"/*; do
+    [ -d "$device/ports" ] || continue
+    for port_dir in "$device"/ports/*; do
+      [ -d "$port_dir" ] || continue
+      port="${port_dir##*/}"
+      state=$(cat "$port_dir/state" 2>/dev/null || true)
+      phys=$(cat "$port_dir/phys_state" 2>/dev/null || true)
+      rate=$(awk '{print $1+0; exit}' "$port_dir/rate" 2>/dev/null || true)
+      layer=$(cat "$port_dir/link_layer" 2>/dev/null || true)
+      if [[ "$state" == *ACTIVE* ]] && [[ "$phys" == *LinkUp* ]] &&
+         [ "$rate" = "$expected_rate" ] && [ "$layer" = "InfiniBand" ]; then
+        printf '%s:%s\n' "${device##*/}" "$port"
+      fi
+    done
+  done
+}
+
+detect_local_network_iface() {
+  local iface="" candidate
+  if command -v ip >/dev/null 2>&1; then
+    iface=$(ip -o -4 route show default 2>/dev/null |
+      awk '{for (i=1; i<=NF; i++) if ($i=="dev") {print $(i+1); exit}}')
+    if [ -z "$iface" ]; then
+      iface=$(ip -o link show up 2>/dev/null |
+        awk -F': ' '$2 !~ /^lo(@|$)/ {sub(/@.*/, "", $2); print $2; exit}')
+    fi
+  fi
+  if [ -z "$iface" ] && [ -r /proc/net/route ]; then
+    iface=$(awk '$2=="00000000" && $4 ~ /0003/ {print $1; exit}' /proc/net/route)
+  fi
+  if [ -z "$iface" ] && [ -d /sys/class/net ]; then
+    for candidate in /sys/class/net/*; do
+      [ "${candidate##*/}" = lo ] || { iface="${candidate##*/}"; break; }
+    done
+  fi
+  printf '%s\n' "$iface"
+}
+
 probe_local_fabric() {
   local expected_rate="${1:-400}" raw hcas iface source_tool
   raw=$(mktemp "${TMPDIR:-/tmp}/gpu-validation-ib.XXXXXX") || return 1
 
+  hcas=""
   if command -v ibstat >/dev/null 2>&1 && ibstat >"$raw" 2>/dev/null; then
     hcas=$(parse_ibstat_400_ports "$expected_rate" <"$raw" | sort -V -u | paste -sd, -)
     source_tool=ibstat
-  elif command -v ibstatus >/dev/null 2>&1 && ibstatus >"$raw" 2>/dev/null; then
+  fi
+  if [ -z "$hcas" ] &&
+     command -v ibstatus >/dev/null 2>&1 && ibstatus >"$raw" 2>/dev/null; then
     hcas=$(parse_ibstatus_400_ports "$expected_rate" <"$raw" | sort -V -u | paste -sd, -)
     source_tool=ibstatus
-  else
-    rm -f "$raw"
-    echo "PROBE_ERROR=neither ibstat nor ibstatus succeeded" >&2
-    return 2
+  fi
+  if [ -z "$hcas" ]; then
+    hcas=$(probe_sysfs_ib_ports "$expected_rate" | sort -V -u | paste -sd, -)
+    source_tool=sysfs
   fi
   rm -f "$raw"
 
-  iface=$(ip -o -4 route show default 2>/dev/null |
-    awk '{for (i=1; i<=NF; i++) if ($i=="dev") {print $(i+1); exit}}')
-  if [ -z "$iface" ]; then
-    iface=$(ip -o link show up 2>/dev/null |
-      awk -F': ' '$2 !~ /^lo(@|$)/ {sub(/@.*/, "", $2); print $2; exit}')
-  fi
+  iface=$(detect_local_network_iface)
 
   printf 'PROBE_HOST=%s\n' "$(hostname -s)"
   printf 'PROBE_TOOL=%s\n' "$source_tool"

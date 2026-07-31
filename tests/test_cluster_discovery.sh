@@ -89,6 +89,19 @@ assert_eq "mlx5_10:1" "$ibstatus_ports" "ibstatus fallback keeps only active 400
 mock_dir=$(mktemp -d "${TMPDIR:-/tmp}/gpu-validation-mocks.XXXXXX")
 trap 'rm -rf "$mock_dir"' EXIT
 
+sysfs_root="${mock_dir}/sys/class/infiniband"
+mkdir -p "${sysfs_root}/mlx5_0/ports/1" "${sysfs_root}/mlx5_1/ports/1"
+printf '4: ACTIVE\n' > "${sysfs_root}/mlx5_0/ports/1/state"
+printf '5: LinkUp\n' > "${sysfs_root}/mlx5_0/ports/1/phys_state"
+printf '400 Gb/sec (4X NDR)\n' > "${sysfs_root}/mlx5_0/ports/1/rate"
+printf 'InfiniBand\n' > "${sysfs_root}/mlx5_0/ports/1/link_layer"
+printf '4: ACTIVE\n' > "${sysfs_root}/mlx5_1/ports/1/state"
+printf '5: LinkUp\n' > "${sysfs_root}/mlx5_1/ports/1/phys_state"
+printf '200 Gb/sec (4X HDR)\n' > "${sysfs_root}/mlx5_1/ports/1/rate"
+printf 'InfiniBand\n' > "${sysfs_root}/mlx5_1/ports/1/link_layer"
+sysfs_ports=$(probe_sysfs_ib_ports 400 "$sysfs_root")
+assert_eq "mlx5_0:1" "$sysfs_ports" "sysfs fallback keeps only active exact-rate InfiniBand ports"
+
 cat >"${mock_dir}/sinfo" <<'EOF'
 #!/bin/bash
 case "$*" in
@@ -124,7 +137,36 @@ IB_HCA_LIST=mlx5_0:1,mlx5_3:1,mlx5_4:1,mlx5_5:1
 NETWORK_IFNAME=bond0
 OUT
 EOF
-chmod +x "${mock_dir}/sinfo" "${mock_dir}/scontrol" "${mock_dir}/srun"
+
+cat >"${mock_dir}/ibstat" <<'EOF'
+#!/bin/bash
+cat <<'OUT'
+CA 'mlx5_slow'
+        Port 1:
+                State: Active
+                Physical state: LinkUp
+                Rate: 200
+                Link layer: InfiniBand
+OUT
+EOF
+
+cat >"${mock_dir}/ibstatus" <<'EOF'
+#!/bin/bash
+cat <<'OUT'
+Infiniband device 'mlx5_ndr' port 1 status:
+        state:          4: ACTIVE
+        phys state:     5: LinkUp
+        rate:           400 Gb/sec (4X NDR)
+        link_layer:     InfiniBand
+OUT
+EOF
+chmod +x "${mock_dir}/sinfo" "${mock_dir}/scontrol" "${mock_dir}/srun" \
+  "${mock_dir}/ibstat" "${mock_dir}/ibstatus"
+
+fallback_probe=$(PATH="${mock_dir}:$PATH" probe_local_fabric 400)
+printf '%s\n' "$fallback_probe" | grep -Fq 'PROBE_TOOL=ibstatus'
+printf '%s\n' "$fallback_probe" | grep -Fq 'IB_HCA_LIST=mlx5_ndr:1'
+printf 'PASS: empty ibstat selection falls back to a valid ibstatus result\n'
 
 integration_output=$(PATH="${mock_dir}:$PATH" "${ROOT}/run_all.sh" \
   --discover-only --exclude gpu-01)
@@ -148,5 +190,16 @@ printf '%s\n' "$dry_run_output" |
   grep '03_gemm_fleet_wide.slurm)' |
   grep -Fq -- '--ntasks-per-node=8'
 printf 'PASS: generated sbatch commands scale fleet-capable compute checks\n'
+
+install_output=$(PATH="${mock_dir}:$PATH" "${ROOT}/run_all.sh" \
+  --dry-run --install-only --stage 00_ground_zero,02_network --exclude gpu-01)
+printf '%s\n' "$install_output" | grep -Fq '00_install_dependencies.slurm)'
+installer_count=$(printf '%s\n' "$install_output" | grep -c '00_install_dependencies.slurm)' || true)
+assert_eq "2" "$installer_count" "install-only runs one safe installer per selected host stage"
+if printf '%s\n' "$install_output" | grep -q '00_check_dependencies.slurm)'; then
+  echo "FAIL: install-only unexpectedly submitted dependency checkers" >&2
+  exit 1
+fi
+printf 'PASS: install-only submits setup without validation jobs\n'
 
 echo "All cluster discovery tests passed."

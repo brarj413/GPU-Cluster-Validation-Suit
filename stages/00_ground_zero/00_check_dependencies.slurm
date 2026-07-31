@@ -61,6 +61,9 @@ HOST=$(hostname -s)
 TOOLS=(
   "nvidia-smi|yes|01,02,03|Ships with the NVIDIA driver itself, not a separate package -- reinstall/verify the driver install"
   "ibstat|yes|04|infiniband-diags -- run stages/00_ground_zero/00_install_dependencies.slurm to auto-install"
+  "timeout|yes|01-04|coreutils -- installed automatically by run_all.sh"
+  "grep|yes|00-04|grep -- installed automatically by run_all.sh"
+  "ip|yes|cluster discovery|iproute2/iproute -- installed automatically by run_all.sh"
   "ibv_devinfo|no|04 (indirect)|rdma-core or libibverbs-utils (varies by distro, NOT infiniband-diags) -- run stages/00_ground_zero/00_install_dependencies.slurm to auto-install"
   "dcgmi|no|02|datacenter-gpu-manager (NVIDIA DCGM) -- driver-version-sensitive, manual install guidance printed by stages/00_ground_zero/00_install_dependencies.slurm"
   "systemctl|no|03|Part of systemd; expected missing on containerized/k8s-backed nodes (handled gracefully as n/a-no-systemd)"

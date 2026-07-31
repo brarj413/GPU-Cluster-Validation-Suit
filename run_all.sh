@@ -21,6 +21,8 @@ STAGES=(
 DRY_RUN=0
 CONTINUE_ON_FAIL=0
 AUTO_DETECT=1
+AUTO_INSTALL=1
+INSTALL_ONLY=0
 DISCOVER_ONLY=0
 LIST_STAGES=0
 NODE_SCOPE=auto
@@ -77,6 +79,10 @@ Auto-discovery and overrides:
   --discover-only          Print detected configuration and submit no tests.
 
 Run controls:
+  --auto-install           Install safe missing host packages and bootstrap
+                           framework checkouts before their stages (default).
+  --no-auto-install        Check only; never install packages or clone/sync.
+  --install-only           Run automatic setup for selected stages, no tests.
   --node-scope MODE        auto (fleet tests use all nodes), all (every test
                            uses all nodes), or min (keep each script minimum).
   --continue-on-fail       Continue after failed jobs.
@@ -100,7 +106,16 @@ Examples:
   ./run_all.sh --ib-rate 400 --probe-node b200-01
   ./run_all.sh --ib-hcas mlx5_0:1,mlx5_3:1,mlx5_4:1,mlx5_5:1
   ./run_all.sh --node-scope min --stage 03_distributed_training
+  ./run_all.sh --install-only --stage 00_ground_zero,02_network
+  ./run_all.sh --no-auto-install --stage 01_compute
   ./run_all.sh --dry-run -- --qos=validation --account=ml-team
+
+Automatic setup safety:
+  The suite installs ordinary user-space packages with apt/dnf/yum when
+  root or passwordless sudo is available, and clones/syncs framework
+  checkouts. It never installs or upgrades NVIDIA drivers, Fabric Manager,
+  DCGM, firmware, Slurm, Pyxis/Enroot, PMIx, or kernel modules; those remain
+  explicit failures with administrator guidance.
 EOF
 }
 
@@ -158,6 +173,9 @@ while [ "$#" -gt 0 ]; do
     --node-scope)
       take_value "$1" "${2:-}"; NODE_SCOPE="$2"; shift 2 ;;
     --no-auto-detect) AUTO_DETECT=0; shift ;;
+    --auto-install) AUTO_INSTALL=1; shift ;;
+    --no-auto-install) AUTO_INSTALL=0; shift ;;
+    --install-only) AUTO_INSTALL=1; INSTALL_ONLY=1; shift ;;
     --discover-only|--show-config) DISCOVER_ONLY=1; shift ;;
     --continue-on-fail) CONTINUE_ON_FAIL=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
@@ -295,7 +313,7 @@ discover_configuration() {
 
     if [ -z "$IB_HCA_LIST" ] || [ -z "$NETWORK_IFNAME" ]; then
       if [[ "$PROBE_NODE" != \<* ]]; then
-        log "Probing ${PROBE_NODE} with ibstat/ibstatus for exact ${IB_EXPECTED_RATE_GBPS} Gb/s InfiniBand ports..."
+        log "Probing ${PROBE_NODE} with ibstat/ibstatus/sysfs for exact ${IB_EXPECTED_RATE_GBPS} Gb/s InfiniBand ports..."
         probe_output=$(probe_cluster_fabric "$SUITE_ROOT" "$SLURM_PARTITION" "$PROBE_NODE" \
           "$IB_EXPECTED_RATE_GBPS" "$DISCOVERY_TIME" 2>&1)
         probe_rc=$?
@@ -436,6 +454,7 @@ node_count_for_script() {
       echo "$CLUSTER_NODE_COUNT" ;;
     stages/02_network/01_ib_write_bw.slurm|\
     stages/02_network/02_ib_write_lat.slurm|\
+    stages/02_network/00_install_dependencies.slurm|\
     stages/02_network/05_nccl_allreduce.slurm|\
     stages/02_network/06_nccl_collectives_sweep.slurm|\
     stages/02_network/07_dynamo_interconnect_check.slurm)
@@ -541,8 +560,36 @@ submit_script() {
   fi
 }
 
+TRAINING_BOOTSTRAPPED=0
+run_stage_setup() {
+  local stage="$1"
+  [ "$AUTO_INSTALL" -eq 1 ] || return 0
+
+  case "$stage" in
+    00_ground_zero)
+      submit_script "stages/00_ground_zero/00_install_dependencies.slurm" \
+        "${stage}/automatic-host-dependency-install"
+      ;;
+    02_network)
+      submit_script "stages/02_network/00_install_dependencies.slurm" \
+        "${stage}/automatic-host-dependency-install"
+      ;;
+    03_distributed_training|04_resiliency|05_performance)
+      if [ "$TRAINING_BOOTSTRAPPED" -eq 0 ]; then
+        submit_script "stages/03_distributed_training/00_install_dependencies.slurm" \
+          "03_distributed_training/automatic-host-dependency-install"
+        submit_script "stages/03_distributed_training/00_bootstrap_checkouts.slurm" \
+          "03_distributed_training/automatic-checkout-bootstrap"
+        TRAINING_BOOTSTRAPPED=1
+      fi
+      ;;
+  esac
+}
+
 banner "NVIDIA GPU Validation Suite"
 printf ' Dry run:              %s\n' "$([ "$DRY_RUN" -eq 1 ] && echo yes || echo no)"
+printf ' Automatic setup:      %s\n' "$([ "$AUTO_INSTALL" -eq 1 ] && echo enabled || echo disabled)"
+printf ' Install only:         %s\n' "$([ "$INSTALL_ONLY" -eq 1 ] && echo yes || echo no)"
 printf ' Node scope:           %s\n' "$NODE_SCOPE"
 printf ' Selected stages:      %s\n' "${ONLY_STAGES:-<all>}"
 printf ' Skipped stages:       %s\n' "${SKIP_STAGES:-<none>}"
@@ -562,6 +609,8 @@ for entry in "${STAGES[@]}"; do
   [ -z "$SKIP_STAGES" ] || ! csv_contains "$SKIP_STAGES" "$stage" || continue
 
   banner "Stage: ${stage}"
+  run_stage_setup "$stage"
+  [ "$INSTALL_ONLY" -eq 1 ] && continue
   for script in $scripts; do
     path="stages/${stage}/${script}"
     if [ ! -f "${SUITE_ROOT}/${path}" ]; then

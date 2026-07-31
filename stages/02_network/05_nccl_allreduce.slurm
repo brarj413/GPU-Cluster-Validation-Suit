@@ -32,7 +32,7 @@
 #   sbatch --nodes=<N> stages/02_network/05_nccl_allreduce.slurm
 # =============================================================================
 
-set -euo pipefail
+set -uo pipefail
 
 SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"
 source "${SUITE_ROOT}/common/00_common.sh"

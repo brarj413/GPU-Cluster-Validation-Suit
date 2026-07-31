@@ -50,7 +50,7 @@
 #     sbatch --nodes=2 stages/03_distributed_training/04_nemo_automodel_distributed.slurm
 # =============================================================================
 
-set -euo pipefail
+set -uo pipefail
 
 SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"
 source "${SUITE_ROOT}/common/00_common.sh"

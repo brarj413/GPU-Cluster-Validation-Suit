@@ -86,7 +86,7 @@ export WORKDIR MBRIDGE_RECIPE MBRIDGE_TRAIN_ITERS RUNDIR GPUS_PER_NODE
 TRAIN_SCRIPT="${RUNDIR}/train_and_sample.sh"
 cat > "$TRAIN_SCRIPT" <<'INNEREOF'
 #!/bin/bash
-set -euo pipefail
+set -uo pipefail
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 export NVTE_ALLOW_NONDETERMINISTIC_ALGO=1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True

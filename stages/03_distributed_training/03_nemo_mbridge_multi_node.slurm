@@ -47,7 +47,7 @@
 #     sbatch --nodes=2 stages/03_distributed_training/03_nemo_mbridge_multi_node.slurm
 # =============================================================================
 
-set -euo pipefail
+set -uo pipefail
 
 SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"
 source "${SUITE_ROOT}/common/00_common.sh"
@@ -75,9 +75,6 @@ echo " Nodes: ${SLURM_NNODES}  Recipe: ${MBRIDGE_RECIPE}  TP=${MBRIDGE_TP} PP=${
 LOG_PATH="${LOG_ROOT}/nemo_mbridge_${SLURM_JOB_ID}.log"
 mkdir -p "${LOG_ROOT}"
 
-WANDB_LOGIN_CMD="true"
-[ -n "${WANDB_API_KEY}" ] && WANDB_LOGIN_CMD="wandb login ${WANDB_API_KEY}"
-
 TRAIN_CMD="
 export CUDA_DEVICE_MAX_CONNECTIONS=1 && \
 export NVTE_ALLOW_NONDETERMINISTIC_ALGO=1 && \
@@ -86,7 +83,6 @@ export NCCL_NVLS_ENABLE=0 && \
 export HF_HOME=${SUITE_ROOT}/.cache/hf_home && \
 export UV_CACHE_DIR=${SUITE_ROOT}/.cache/uv_cache && \
 export NEMO_HOME=${SUITE_ROOT}/.cache/nemo && \
-${WANDB_LOGIN_CMD} && \
 mkdir -p \$NEMO_HOME \$HF_HOME \$UV_CACHE_DIR && \
 cd ${WORKDIR} && \
 uv sync && \
@@ -105,15 +101,18 @@ uv run python -m torch.distributed.run \
 "
 
 # Phase 1: single-process uv sync to warm the shared cache.
-srun --mpi=pmix -N 1 --ntasks=1 \
+if ! srun -N 1 --ntasks=1 \
   --container-image="${MEGATRON_IMAGE}" \
   --container-name="${MEGATRON_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${MEGATRON_BRIDGE_ROOT}:${WORKDIR}" \
   --no-container-mount-home \
-  bash -c "cd ${WORKDIR} && uv sync"
+  bash -c "cd ${WORKDIR} && uv sync"; then
+  record_result "$STAGE" FAIL "single-process dependency sync failed"
+  exit 1
+fi
 
 # Phase 2: full multi-node run (uv sync in TRAIN_CMD is now a fast no-op).
-srun --mpi=pmix --no-kill \
+srun --no-kill \
   --container-image="${MEGATRON_IMAGE}" \
   --container-name="${MEGATRON_CONTAINER_NAME}" \
   --container-mounts="${CONTAINER_MOUNTS},${MEGATRON_BRIDGE_ROOT}:${WORKDIR}" \
