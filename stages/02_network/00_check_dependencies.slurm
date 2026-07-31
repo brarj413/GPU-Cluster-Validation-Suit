@@ -84,10 +84,19 @@ if [ "$MISSING_REQUIRED_COUNT" -gt 0 ]; then
 fi
 
 # --- Container images: do they actually start? ------------------------------
+# Parallel arrays, not a colon-delimited "label:image:name" string -- image
+# references themselves contain colons (the :tag part, e.g.
+# nvcr.io/nvidia/hpc-benchmarks:25.09), which would corrupt an IFS=':' split
+# and silently truncate the tag off the image reference.
 banner "Container image checks"
-for pair in "IB_BENCHMARK_IMAGE:${IB_BENCHMARK_IMAGE}:${IB_BENCHMARK_CONTAINER_NAME}" \
-            "DOCA_IMAGE:${DOCA_IMAGE}:${DOCA_CONTAINER_NAME}"; do
-  IFS=':' read -r label image cname <<< "$pair"
+IMAGE_LABELS=(IB_BENCHMARK_IMAGE DOCA_IMAGE)
+IMAGE_REFS=("${IB_BENCHMARK_IMAGE}" "${DOCA_IMAGE}")
+IMAGE_CNAMES=("${IB_BENCHMARK_CONTAINER_NAME}" "${DOCA_CONTAINER_NAME}")
+
+for i in "${!IMAGE_LABELS[@]}"; do
+  label="${IMAGE_LABELS[$i]}"
+  image="${IMAGE_REFS[$i]}"
+  cname="${IMAGE_CNAMES[$i]}"
   CHECK_LOG="${LOG_ROOT}/check_deps_${label}_${SLURM_JOB_ID:-manual}.log"
   if srun --overlap --ntasks=1 --nodes=1 \
       --container-image="${image}" \
