@@ -1,4 +1,4 @@
-# GPU-Cluster-Validation-Suit
+# GPU Cluster Validation Suite
 
 [![Shell Check](https://img.shields.io/badge/scripts-bash%20%2B%20slurm-4EAA25?logo=gnubash&logoColor=white)](#)
 [![Issues](https://img.shields.io/github/issues/brarj413/NVIDIA-Validation-Suit)](https://github.com/brarj413/NVIDIA-Validation-Suit/issues)
@@ -14,7 +14,8 @@ training run.
 
 - [Stages](#stages)
 - [Layout](#layout)
-- [Before you run anything: edit `env/`](#before-you-run-anything-edit-env)
+- [Automatic cluster discovery](#automatic-cluster-discovery)
+- [Optional configuration overrides](#optional-configuration-overrides)
 - [Running](#running)
 - [Skills used to build this suite](#skills-used-to-build-this-suite)
 - [Verification status](#verification-status)
@@ -61,33 +62,76 @@ by-hand commands for those instead of guessing a version.
 ## Layout
 
 ```
-env/            Separate, sourced env files — EDIT these for your cluster
-common/         Shared helpers (00_common.sh), sourced by every stage script
+env/            Optional cluster, container, NCCL, and path overrides
+common/         Shared helpers and automatic Slurm/fabric discovery
 stages/         The actual .slurm (and companion .py) scripts, by stage
 run_all.sh      Staged orchestrator: submits every stage in order via `sbatch --wait`
 results/        Created at runtime: per-run logs, CSVs, and results/<stage>.status files
+tests/          Offline regression tests for discovery and parsers
 ```
 
 Every `.slurm` script sources `common/00_common.sh`, which in turn sources all
-four `env/*.env` files — nothing is hardcoded in a script that should instead
-live in `env/`.
+four `env/*.env` files. `run_all.sh` resolves topology before submission and
+exports it to every Slurm job.
 
-## Before you run anything: edit `env/`
+## Automatic cluster discovery
 
-| File | What to set |
+On a Slurm login node with the repository on storage visible to compute
+nodes, the normal workflow is now one command:
+
+```bash
+./run_all.sh
+```
+
+Before submitting validation jobs, the entry point automatically:
+
+1. Selects the default GPU partition, or the usable GPU partition with the
+   largest node count when no default GPU partition exists.
+2. Builds the usable node list, excluding Down, Drained, Failed,
+   Maintenance, Future, Unknown, and powered-down nodes.
+3. Reads GPU and CPU counts from the representative node's Slurm
+   `CfgTRES`/node record.
+4. Runs a short, one-node `srun` probe. It parses `ibstat`, with `ibstatus`
+   as a fallback, and keeps only ports that are all of:
+   `InfiniBand`, `Active`, `LinkUp`, and exactly 400 Gb/s by default.
+5. Exports the resulting `device:port` list consistently as `IB_HCA_LIST`,
+   `NCCL_IB_HCA`, and `UCX_NET_DEVICES`. This excludes Ethernet/RoCE ports
+   and slower storage rails commonly present alongside B200 NDR training
+   rails.
+6. Detects the TCP/bootstrap interface and supplies the discovered
+   partition, node count, nodelist, GPU count, and suitable CPU allocation
+   to each job.
+
+Use `./run_all.sh --discover-only` to inspect this configuration without
+submitting the validation suite. A partition is assumed to be hardware
+homogeneous; on a heterogeneous partition, provide explicit overrides or
+select a homogeneous nodelist.
+
+Fleet-capable checks use all usable nodes by default. Tests that are
+inherently single-node or pairwise retain their minimum allocation. MAMF is
+submitted once per detected node and pinned explicitly, avoiding the Slurm
+array behavior where multiple array elements can land on the same node.
+
+## Optional configuration overrides
+
+Most users only need to confirm container images and shared-storage paths.
+Every detected value can still be pinned in `env/`, exported in the shell,
+or supplied directly to `run_all.sh`.
+
+| File | Optional settings |
 |------|-------------|
-| [`env/cluster.env`](env/cluster.env) | Slurm partition, node count, GPUs/node, **IB_HCA_LIST** (confirm with `ibstat -l`), GID index, expected link rate |
+| [`env/cluster.env`](env/cluster.env) | Overrides for partition, node count/list, GPUs/node, bootstrap interface, `IB_HCA_LIST`, GID index, and expected link rate |
 | [`env/containers.env`](env/containers.env) | Container images per workload category (defaults match a validated reference cluster — confirm tags for yours) |
 | [`env/nccl.env`](env/nccl.env) | NCCL tuning defaults (IB HCA/GID pulled from `cluster.env`, NVLS disabled by default — see the file's comments before enabling) |
-| [`env/paths.env`](env/paths.env) | `SUITE_ROOT` (must match wherever you deploy this repo on shared storage), `LOG_ROOT`, optional shared venv, optional W&B (never hardcode `WANDB_API_KEY`) |
+| [`env/paths.env`](env/paths.env) | `LOG_ROOT`, framework checkout roots, optional shared venv, and optional W&B settings (never hardcode `WANDB_API_KEY`) |
 
-Every `.slurm` script also expects `SUITE_ROOT` as an environment variable at
-submission time (Slurm copies scripts to an ephemeral spool dir on the
-compute node, so a script can't find its own location on shared storage any
-other way):
+`run_all.sh` derives and exports `SUITE_ROOT` automatically. When submitting
+an individual `.slurm` file directly, set it yourself and override that
+script's reference-cluster partition:
 
 ```bash
 export SUITE_ROOT=/path/to/NVIDIA-Validation-Suit
+sbatch --partition=<gpu-partition> --nodes=2 stages/02_network/01_ib_write_bw.slurm
 ```
 
 Stage 03 (distributed training), 04 (resiliency), and 05 (performance) need
@@ -117,26 +161,37 @@ header comment.
 
 ## Running
 
-Single stage, single script:
-
-```bash
-export SUITE_ROOT=/path/to/NVIDIA-Validation-Suit
-sbatch --nodes=2 stages/02_network/01_ib_write_bw.slurm
-```
-
 The whole suite, in order, stopping at the first failure:
 
 ```bash
 ./run_all.sh
 ```
 
-Just one stage, or keep going past failures:
+Inspect discovery, run selected stages, resume, skip stages, or keep going
+past failures:
 
 ```bash
+./run_all.sh --discover-only
 ./run_all.sh --stage 02_network
+./run_all.sh --stage 00_ground_zero,02_network
+./run_all.sh --resume-from 03_distributed_training
+./run_all.sh --skip-stage 04_resiliency
 ./run_all.sh --continue-on-fail
 ./run_all.sh --dry-run   # print the sbatch commands without submitting
 ```
+
+Common topology overrides:
+
+```bash
+./run_all.sh --partition gpu --nodes 8 --exclude gpu-[09-10]
+./run_all.sh --ib-rate 400 --probe-node b200-01
+./run_all.sh --ib-hcas mlx5_0:1,mlx5_3:1,mlx5_4:1,mlx5_5:1
+./run_all.sh --node-scope min --stage 03_distributed_training
+./run_all.sh --dry-run -- --qos=validation --account=ml-team
+```
+
+Run `./run_all.sh --help` for the complete selection, discovery, allocation,
+failure-handling, environment, and raw-sbatch option reference.
 
 Every script writes a one-line PASS/WARN/FAIL status to
 `results/<stage>.status` (via `common/00_common.sh`'s `record_result()`),
@@ -160,12 +215,12 @@ porting readiness check, unrelated to training cluster validation.
 ## Verification status
 
 This suite was built and statically verified (`bash -n` / `python3 -m
-py_compile` on every script, plus a `run_all.sh --dry-run` dry run) in an
-environment with no attached Slurm cluster. It has **not** been exercised
-against a live `sbatch` submission. Before relying on it:
+py_compile` on every script, parser regression tests, and generated-command
+dry runs) in an environment with no attached Slurm cluster. It has **not**
+been exercised against a live `sbatch` submission. Before relying on it:
 
-- Confirm every value in `env/cluster.env` (HCA list, expected link rate,
-  partition name) against your actual fabric.
+- Run `./run_all.sh --discover-only` and confirm the selected partition,
+  node count, GPU count, bootstrap interface, and 400 Gb/s HCA list.
 - Confirm the container image tags in `env/containers.env` match what's
   available on your cluster.
 - Confirm the DOCA GPUNetIO tool paths/binary names in stage 02's DOCA
