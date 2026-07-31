@@ -18,13 +18,8 @@
 # on shared storage (MEGATRON_LM_ROOT, MEGATRON_BRIDGE_ROOT, AUTOMODEL_ROOT).
 # Checks:
 #   1. MEGATRON_IMAGE actually pulls and starts, and `uv` is callable inside it.
-#   2. For each of the three checkout roots that IS set, the directory
-#      actually exists on shared storage (a typo'd path is a common, easy
-#      mistake that otherwise surfaces as a confusing `cd: no such file`
-#      deep inside a training smoke test).
-#   3. Roots that are NOT set are reported as a WARN, not a FAIL -- each
-#      individual test script already enforces its own required env vars
-#      with a clear error; this is advance notice, not a duplicate gate.
+#   2. Each checkout and the exact entry files used by this stage exist.
+#   3. AutoModel's release-specific entrypoint and recipe are configured.
 #
 # Usage:
 #   SUITE_ROOT=/path/to/GPU-Cluster-Validation-Suit \
@@ -44,7 +39,13 @@ banner "Container + framework checkout dependency check — job ${SLURM_JOB_ID:-
 echo " Image: ${MEGATRON_IMAGE}"
 
 FAIL_COUNT=0
-WARN_COUNT=0
+
+if srun --overlap --ntasks=1 bash -lc 'command -v enroot' >/dev/null 2>&1; then
+  ok "enroot found on the allocated node"
+else
+  error "enroot/Pyxis is missing; a Slurm administrator must install and configure it."
+  FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
 
 # --- Container + uv ----------------------------------------------------------
 CHECK_LOG="${LOG_ROOT}/check_deps_training_${SLURM_JOB_ID:-manual}.log"
@@ -73,22 +74,33 @@ fi
 
 # --- Framework checkout roots -------------------------------------------------
 # MEGATRON_LM_ROOT / MEGATRON_BRIDGE_ROOT / AUTOMODEL_ROOT (env/paths.env)
-# always have a value (default: a shared cache path under CHECKOUTS_ROOT) --
-# the question is whether that path actually exists yet, i.e. whether
-# 00_bootstrap_checkouts.slurm has been run. Not having bootstrapped yet is
-# expected on a fresh setup and fully auto-fixable, so it's a WARN here, not
-# a FAIL -- the individual test scripts are the real gate and FAIL clearly
-# if you try to run them before bootstrapping.
-banner "Framework checkout roots"
-for var in MEGATRON_LM_ROOT MEGATRON_BRIDGE_ROOT AUTOMODEL_ROOT; do
-  val="${!var}"
-  if srun --overlap --ntasks=1 bash -lc "test -d '${val}'" >/dev/null 2>&1; then
-    ok "${var}=${val} exists"
+# always have a value (default: a shared cache path under CHECKOUTS_ROOT).
+# Automatic bootstrap should have populated them before this checker; a
+# missing checkout or entry file is therefore a hard failure.
+banner "Framework checkout roots and entry files"
+CHECKOUT_REQUIREMENTS=(
+  "MEGATRON_LM_ROOT|${MEGATRON_LM_ROOT}|pretrain_gpt.py"
+  "MEGATRON_BRIDGE_ROOT|${MEGATRON_BRIDGE_ROOT}|scripts/training/run_recipe.py"
+  "AUTOMODEL_ROOT|${AUTOMODEL_ROOT}|pyproject.toml"
+)
+for requirement in "${CHECKOUT_REQUIREMENTS[@]}"; do
+  IFS='|' read -r var val entry_file <<< "$requirement"
+  if srun --overlap --ntasks=1 bash -lc "test -f '${val}/${entry_file}'" >/dev/null 2>&1; then
+    ok "${var}=${val} contains ${entry_file}"
   else
-    warn "${var}=${val} does not exist yet -- run:"
-    warn "  sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm"
-    warn "to clone and set it up automatically, or set ${var} to an existing checkout."
-    WARN_COUNT=$((WARN_COUNT + 1))
+    error "${var}=${val} is missing ${entry_file}; automatic bootstrap did not produce a usable checkout."
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+  fi
+done
+
+for var in AUTOMODEL_ENTRYPOINT AUTOMODEL_BASE_RECIPE; do
+  val="${!var:-}"
+  if [ -z "$val" ] || [ ! -f "${AUTOMODEL_ROOT}/${val}" ]; then
+    error "${var} must name an existing file relative to AUTOMODEL_ROOT."
+    error "AutoModel layouts differ by release, so the suite will not guess a training recipe."
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+  else
+    ok "${var}=${val}"
   fi
 done
 
@@ -98,10 +110,5 @@ if [ "$FAIL_COUNT" -gt 0 ]; then
   exit 1
 fi
 
-if [ "$WARN_COUNT" -gt 0 ]; then
-  record_result "$STAGE" WARN "container/uv OK; ${WARN_COUNT} checkout root(s) not yet bootstrapped"
-else
-  record_result "$STAGE" PASS "container starts with uv, all configured checkout roots exist"
-fi
-
+record_result "$STAGE" PASS "container/runtime and all framework entry files verified"
 echo "FINISHED $(date -u '+%Y-%m-%dT%H:%M:%SZ')"

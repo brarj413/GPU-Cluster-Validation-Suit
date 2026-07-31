@@ -26,7 +26,7 @@
 #     stages/01_compute/03_gemm_fleet_wide.slurm
 # =============================================================================
 
-set -euo pipefail
+set -uo pipefail
 
 SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"
 source "${SUITE_ROOT}/common/00_common.sh"
@@ -87,6 +87,12 @@ for line in smi.stdout.strip().splitlines():
     print(f'SMI {line}')
 PY
   " 2>&1 | tee "${LOGDIR}/raw-${SLURM_JOB_ID}.log"
+SRUN_RC=${PIPESTATUS[0]}
+
+if [ "$SRUN_RC" -ne 0 ]; then
+  record_result "$STAGE" FAIL "fleet GEMM srun exited ${SRUN_RC} — see ${LOGDIR}/raw-${SLURM_JOB_ID}.log"
+  exit "$SRUN_RC"
+fi
 
 banner "GEMM summary (bf16)"
 grep 'RESULT bf16' "${LOGDIR}/raw-${SLURM_JOB_ID}.log" \

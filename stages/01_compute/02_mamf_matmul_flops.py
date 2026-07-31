@@ -218,6 +218,14 @@ def run_mamf_test(args):
             print(f"{M}x{N}x{K:<10} | ERROR: {e}")
 
     print("-" * 80)
+    if not results:
+        if wandb_run:
+            wandb.run.summary.update({"status": "FAILED", "reason": "no successful configurations"})
+            wandb.finish()
+        raise RuntimeError(
+            "All matmul configurations failed or ran out of memory; no performance result is valid."
+        )
+
     print("\n" + "=" * 80)
     print("SUMMARY")
     print("=" * 80)

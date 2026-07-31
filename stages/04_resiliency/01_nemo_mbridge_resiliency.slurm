@@ -141,7 +141,7 @@ srun --ntasks="${NNODES}" --ntasks-per-node=1 --kill-on-bad-exit=0 \
     export NCCL_NVLS_ENABLE=0
     export GROUP_RANK=\${SLURM_NODEID}
     cd ${WORKDIR}
-    ft_launcher \
+    uv run ft_launcher \
       --rdzv_backend=c10d --rdzv_endpoint=${MASTER_ADDR}:${MASTER_PORT} \
       --nnodes=${NNODES} --nproc-per-node=${GPUS_PER_NODE} \
       --ft-rank_section_timeouts=setup:600,step:180,checkpointing:420 \
@@ -158,8 +158,10 @@ RUN2_RC=${PIPESTATUS[0]}
 
 banner "Resiliency verification"
 FT_LOG_LINES=$(grep -c -E '\[FaultTolerance\]|\[RankMonitorServer\]' "$RUN2_LOG" || true)
-NAN_LOSS=$(grep -ci 'nan' "$RUN2_LOG" | grep -v '^0$' || true)
+NAN_LOSS=$(grep -Eic 'loss[^[:alnum:]]*[:=]?[[:space:]]*nan|nan[^[:alnum:]]*loss' "$RUN2_LOG" || true)
 FINAL_ITER_LINE=$(grep -E 'iteration\s+' "$RUN2_LOG" | tail -1)
+FINAL_ITER=$(grep -Eio 'iteration[[:space:]]+[0-9]+' "$RUN2_LOG" |
+  awk '{print $2}' | tail -1)
 
 echo " ft/rank-monitor log lines: ${FT_LOG_LINES}"
 echo " NaN mentions in log:       ${NAN_LOSS:-0}"
@@ -175,6 +177,19 @@ if [ "${FT_LOG_LINES:-0}" -eq 0 ]; then
   error "No [FaultTolerance]/[RankMonitorServer] log lines found — fault tolerance may not have"
   error "actually been active during run 2 (check ft.enable_ft_package took effect)."
   record_result "$STAGE" FAIL "no FT log lines found in run 2 — see ${RUN2_LOG}"
+  exit 1
+fi
+
+if [ "${NAN_LOSS:-0}" -gt 0 ]; then
+  error "NaN loss was detected after recovery — the run is not numerically valid."
+  record_result "$STAGE" FAIL "NaN loss detected in run 2 — see ${RUN2_LOG}"
+  exit 1
+fi
+
+if ! [[ "${FINAL_ITER:-}" =~ ^[0-9]+$ ]] ||
+   [ "$FINAL_ITER" -lt "$MBRIDGE_TRAIN_ITERS" ]; then
+  error "Run 2 did not prove it reached iteration ${MBRIDGE_TRAIN_ITERS}; parsed final iteration: ${FINAL_ITER:-none}."
+  record_result "$STAGE" FAIL "final iteration ${FINAL_ITER:-not-found} is below target ${MBRIDGE_TRAIN_ITERS}"
   exit 1
 fi
 

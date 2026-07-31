@@ -24,7 +24,7 @@
 #      Missing enroot means every --container-image srun step in this suite
 #      will fail immediately, on every stage, not just this one.
 #   2. The container image actually starts and runs a command.
-#   3. python3, torch, and nvidia-smi are importable/callable inside it.
+#   3. python3, NumPy, CUDA-enabled PyTorch/NCCL, and nvidia-smi work inside it.
 #
 # Usage:
 #   SUITE_ROOT=/path/to/GPU-Cluster-Validation-Suit sbatch \
@@ -63,7 +63,8 @@ srun --ntasks=1 --ntasks-per-node=1 \
   bash -c '
     echo "CONTAINER_STARTED"
     command -v python3 >/dev/null 2>&1 && echo "PYTHON3_OK" || echo "PYTHON3_MISSING"
-    python3 -c "import torch; print(\"TORCH_OK\", torch.__version__)" 2>/dev/null || echo "TORCH_MISSING"
+    python3 -c "import numpy; print(\"NUMPY_OK\", numpy.__version__)" 2>/dev/null || echo "NUMPY_MISSING"
+    python3 -c "import torch; assert torch.cuda.is_available(); assert torch.distributed.is_nccl_available(); print(\"TORCH_CUDA_NCCL_OK\", torch.__version__)" 2>/dev/null || echo "TORCH_CUDA_NCCL_MISSING"
     command -v nvidia-smi >/dev/null 2>&1 && echo "NVIDIA_SMI_OK" || echo "NVIDIA_SMI_MISSING"
   ' 2>&1 | tee "$CHECK_LOG"
 
@@ -72,7 +73,7 @@ if ! grep -q "CONTAINER_STARTED" "$CHECK_LOG"; then
   error "in env/containers.env is correct and pullable from this cluster. See ${CHECK_LOG}."
   FAIL_COUNT=$((FAIL_COUNT + 1))
 else
-  for marker in PYTHON3_OK TORCH_OK NVIDIA_SMI_OK; do
+  for marker in PYTHON3_OK NUMPY_OK TORCH_CUDA_NCCL_OK NVIDIA_SMI_OK; do
     if grep -q "$marker" "$CHECK_LOG"; then
       ok "$marker"
     else
@@ -88,5 +89,5 @@ if [ "$FAIL_COUNT" -gt 0 ]; then
   exit 1
 fi
 
-record_result "$STAGE" PASS "container runtime present, ${COMPUTE_PREFLIGHT_IMAGE} starts with python3/torch/nvidia-smi"
+record_result "$STAGE" PASS "container runtime present; image has python3, NumPy, CUDA-enabled PyTorch/NCCL, and nvidia-smi"
 echo "FINISHED $(date -u '+%Y-%m-%dT%H:%M:%SZ')"

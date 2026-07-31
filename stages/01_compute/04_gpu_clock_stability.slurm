@@ -31,7 +31,7 @@
 #   SUSTAINED_SECONDS=600 sbatch ...   # longer soak
 # =============================================================================
 
-set -euo pipefail
+set -uo pipefail
 
 SUITE_ROOT="${SUITE_ROOT:-/opt/nvidia-validation-suite}"
 source "${SUITE_ROOT}/common/00_common.sh"
@@ -101,6 +101,12 @@ PY
 
     wait \"\${SAMPLER_PID}\" 2>/dev/null || true
   " 2>&1 | tee "${RUNDIR}/raw-${SLURM_JOB_ID}.log"
+SRUN_RC=${PIPESTATUS[0]}
+
+if [ "$SRUN_RC" -ne 0 ]; then
+  record_result "$STAGE" FAIL "sustained-load srun exited ${SRUN_RC} — see ${RUNDIR}/raw-${SLURM_JOB_ID}.log"
+  exit "$SRUN_RC"
+fi
 
 # ── Analyze: steady-state (post-ramp-up) clock stats + real throttle bits ───
 # Steady state = once power draw first crosses STEADY_POWER_W — the first

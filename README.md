@@ -32,23 +32,22 @@ this package" hint per missing tool (e.g. `ibstat` missing → install
 this exists specifically because a missing tool can otherwise fail *silently*
 deep inside a test (see [Verification status](#verification-status)).
 
-For the two stages with real, auto-installable host package gaps
-(`00_ground_zero` needs `infiniband-diags`; `02_network` needs `perftest` +
-`infiniband-diags`), there's also an **opt-in** `00_install_dependencies.slurm`
-alongside the check script. It is **not** run automatically by `run_all.sh` or
-the check script — installing OS packages is a deliberate, explicit action
-you run yourself when a check actually fails:
+`run_all.sh` automatically runs idempotent setup before the selected stages:
+safe missing host packages for stages 00 and 02, `git` for the training
+bootstrap, and the shared framework checkout/dependency bootstrap for stages
+03–05. Disable all mutation with `--no-auto-install`, or perform setup without
+tests with `--install-only`.
 
 ```bash
-sbatch --nodes=<N> stages/00_ground_zero/00_install_dependencies.slurm  # infiniband-diags
-sbatch --nodes=<N> stages/02_network/00_install_dependencies.slurm      # perftest + infiniband-diags
+./run_all.sh --install-only
+./run_all.sh --no-auto-install
 ```
 
-It auto-detects `apt`/`dnf`/`yum` and is idempotent. It deliberately does
-**not** touch `dcgmi` (datacenter-gpu-manager) or `nvidia-fabricmanager` —
-both must match your installed NVIDIA driver's major version, so installing
-the wrong one can break a working node; the check script prints the exact
-by-hand commands for those instead of guessing a version.
+Setup auto-detects `apt`/`dnf`/`yum`, installs only packages whose binaries
+are missing, and uses root or passwordless sudo. It deliberately does **not**
+touch NVIDIA drivers, DCGM, Fabric Manager, firmware, Slurm, Pyxis/Enroot,
+PMIx, or kernel modules. Those are cluster-admin and version-sensitive
+components; their checks fail with guidance instead of risking a working node.
 
 | # | Stage | What it checks |
 |---|-------|-----------------|
@@ -92,7 +91,7 @@ Before submitting validation jobs, the entry point automatically:
 3. Reads GPU and CPU counts from the representative node's Slurm
    `CfgTRES`/node record.
 4. Runs a short, one-node `srun` probe. It parses `ibstat`, with `ibstatus`
-   as a fallback, and keeps only ports that are all of:
+   and Linux InfiniBand sysfs as fallbacks, and keeps only ports that are all of:
    `InfiniBand`, `Active`, `LinkUp`, and exactly 400 Gb/s by default.
 5. Exports the resulting `device:port` list consistently as `IB_HCA_LIST`,
    `NCCL_IB_HCA`, and `UCX_NET_DEVICES`. This excludes Ethernet/RoCE ports
@@ -138,10 +137,10 @@ Stage 03 (distributed training), 04 (resiliency), and 05 (performance) need
 real framework checkouts on shared storage — `MEGATRON_LM_ROOT`,
 `MEGATRON_BRIDGE_ROOT`, `AUTOMODEL_ROOT`. These now default to
 `${SUITE_ROOT}/.cache/checkouts/<name>` (`env/paths.env`) and are set up
-automatically — run once:
+automatically by the normal command. To bootstrap without running tests:
 
 ```bash
-sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
+./run_all.sh --install-only --stage 03_distributed_training
 ```
 
 This clones [Megatron-LM](https://github.com/NVIDIA/Megatron-LM),
@@ -177,6 +176,8 @@ past failures:
 ./run_all.sh --resume-from 03_distributed_training
 ./run_all.sh --skip-stage 04_resiliency
 ./run_all.sh --continue-on-fail
+./run_all.sh --install-only
+./run_all.sh --no-auto-install
 ./run_all.sh --dry-run   # print the sbatch commands without submitting
 ```
 
@@ -226,11 +227,9 @@ been exercised against a live `sbatch` submission. Before relying on it:
 - Confirm the DOCA GPUNetIO tool paths/binary names in stage 02's DOCA
   scripts against your actual DOCA install (`ls /opt/mellanox/doca/tools/`)
   — these are version-specific.
-- Run `sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm`
-  once before stage 03/04/05 (or point `MEGATRON_LM_ROOT` /
-  `MEGATRON_BRIDGE_ROOT` / `AUTOMODEL_ROOT` at checkouts you already have),
-  and set `AUTOMODEL_ENTRYPOINT`/`AUTOMODEL_BASE_RECIPE` for the AutoModel
-  script — those two genuinely can't be defaulted.
+- Set `AUTOMODEL_ENTRYPOINT`/`AUTOMODEL_BASE_RECIPE` for the AutoModel
+  script. The checkouts are automatic, but those two release-specific choices
+  cannot be selected safely without choosing which model recipe you intend.
 
 A real example of why each stage's `00_check_dependencies.slurm` exists: on
 the reference cluster, `04_ib_port_link_check.slurm` once reported every HCA

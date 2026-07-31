@@ -14,10 +14,8 @@
 # STAGE 03 — Bootstrap training framework checkouts (Megatron-LM,
 # Megatron-Bridge, NeMo AutoModel)
 #
-# OPT-IN, NOT run automatically by run_all.sh — cloning multi-GB repos and
-# building their dependencies is a deliberate, occasional setup step, not
-# part of the regular validation gate. Run this once (or after wiping
-# CHECKOUTS_ROOT to force a clean re-clone):
+# Run automatically by run_all.sh before stages 03–05 unless
+# --no-auto-install is passed. It can also be submitted directly:
 #
 #   sbatch stages/03_distributed_training/00_bootstrap_checkouts.slurm
 #
@@ -27,9 +25,8 @@
 # find them with ZERO manual configuration -- no more per-run
 # MEGATRON_LM_ROOT=... exports needed unless you want to override.
 #
-# Clones (idempotent: skips clone if the directory already exists and is
-# non-empty; re-runs the dependency sync regardless, since that's cheap when
-# already cached):
+# Clones are idempotent. Successful dependency syncs leave a local marker and
+# are skipped on later runs; set FORCE_BOOTSTRAP_SYNC=1 to resync.
 #   - MEGATRON_LM_ROOT      <- https://github.com/NVIDIA/Megatron-LM
 #   - MEGATRON_BRIDGE_ROOT  <- https://github.com/NVIDIA-NeMo/Megatron-Bridge
 #   - AUTOMODEL_ROOT        <- https://github.com/NVIDIA-NeMo/Automodel
@@ -108,25 +105,39 @@ sync_payload() {
     bash -c "cd '${dir}' && ${cmd}"
 }
 
-if [ -d "$MEGATRON_LM_ROOT" ]; then
+sync_needed() {
+  [ "${FORCE_BOOTSTRAP_SYNC:-0}" = 1 ] || [ ! -f "$1/.gpu-validation-suite-sync-ok" ]
+}
+
+mark_synced() {
+  touch "$1/.gpu-validation-suite-sync-ok"
+}
+
+if [ -d "$MEGATRON_LM_ROOT" ] && sync_needed "$MEGATRON_LM_ROOT"; then
   log "Syncing Megatron-LM dependencies (uv sync --extra training)..."
   sync_payload "$MEGATRON_LM_ROOT" "uv sync --extra training" \
-    && ok "Megatron-LM deps synced" \
+    && { mark_synced "$MEGATRON_LM_ROOT"; ok "Megatron-LM deps synced"; } \
     || { error "Megatron-LM uv sync failed — see output above"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+elif [ -d "$MEGATRON_LM_ROOT" ]; then
+  ok "Megatron-LM dependencies already synced"
 fi
 
-if [ -d "$MEGATRON_BRIDGE_ROOT" ]; then
+if [ -d "$MEGATRON_BRIDGE_ROOT" ] && sync_needed "$MEGATRON_BRIDGE_ROOT"; then
   log "Syncing Megatron-Bridge dependencies (uv sync)..."
   sync_payload "$MEGATRON_BRIDGE_ROOT" "uv sync" \
-    && ok "Megatron-Bridge deps synced" \
+    && { mark_synced "$MEGATRON_BRIDGE_ROOT"; ok "Megatron-Bridge deps synced"; } \
     || { error "Megatron-Bridge uv sync failed — see output above"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+elif [ -d "$MEGATRON_BRIDGE_ROOT" ]; then
+  ok "Megatron-Bridge dependencies already synced"
 fi
 
-if [ -d "$AUTOMODEL_ROOT" ]; then
+if [ -d "$AUTOMODEL_ROOT" ] && sync_needed "$AUTOMODEL_ROOT"; then
   log "Syncing Automodel dependencies (uv sync, falling back to pip3 install -e .)..."
   sync_payload "$AUTOMODEL_ROOT" "uv sync || pip3 install -e ." \
-    && ok "Automodel deps synced" \
+    && { mark_synced "$AUTOMODEL_ROOT"; ok "Automodel deps synced"; } \
     || { error "Automodel dependency sync failed — see output above"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+elif [ -d "$AUTOMODEL_ROOT" ]; then
+  ok "Automodel dependencies already synced"
 fi
 
 banner "Bootstrap summary"

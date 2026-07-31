@@ -67,7 +67,7 @@ srun --ntasks="${SLURM_NNODES:-1}" --ntasks-per-node=1 bash -lc "
     [ -z \"\$PORT_STATE\" ] && PORT_STATE=unknown
     [ -z \"\$RATE_RAW\" ] && RATE_RAW=0
 
-    if [ \"\$PHYS\" = 'LinkUp' ] && [ \"\$PORT_STATE\" = 'Active' ] && [ \"\$RATE_RAW\" -ge '${IB_EXPECTED_RATE_GBPS}' ] 2>/dev/null; then
+    if [ \"\$PHYS\" = 'LinkUp' ] && [ \"\$PORT_STATE\" = 'Active' ] && [ \"\$RATE_RAW\" -eq '${IB_EXPECTED_RATE_GBPS}' ] 2>/dev/null; then
       STATUS=OK
     else
       STATUS=CRITICAL
@@ -92,5 +92,5 @@ if [ "$CRITICAL_COUNT" -gt 0 ]; then
   exit 1
 fi
 
-record_result "$STAGE" PASS "all HCAs LinkUp/Active at >= ${IB_EXPECTED_RATE_GBPS} Gb/s"
+record_result "$STAGE" PASS "all HCAs LinkUp/Active at exactly ${IB_EXPECTED_RATE_GBPS} Gb/s"
 echo "FINISHED $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
